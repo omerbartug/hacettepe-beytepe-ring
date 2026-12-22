@@ -1,6 +1,6 @@
 # ROADMAP — Beytepe Ring Takip (Hacettepe 130 - Durak 10620)
 
-Bu dosya hem projenin teknik spesifikasyonunu hem de aşamalı görev takibini içerir. Çalışma kuralları için `AGENT.md` dosyasına uyulur.
+Bu dosya hem projenin teknik spesifikasyonunu hem de aşamalı görev takibini içerir. Çalışma kuralları için `AGENTS.md` dosyasına uyulur.
 
 ---
 
@@ -19,8 +19,9 @@ anında görebileceği **mobil öncelikli (mobile-first)** bir web uygulaması g
 
 ## 2. Teknoloji Yığını (Sıfır Maliyetli Stack)
 
-- **Framework:** Next.js (App Router) + TypeScript
-- **Stil:** Tailwind CSS
+- **Çalışma Ortamı:** Node.js 24 LTS (`package.json` → `engines: 24.x`, Vercel de aynı sürümü kullanır)
+- **Framework:** Next.js 16 (App Router, Turbopack, Cache Components açık) + TypeScript (strict)
+- **Stil:** Tailwind CSS v4
 - **Harita:** Leaflet (`leaflet` + `react-leaflet`) ve ücretsiz **CartoDB Voyager** harita altlığı (API anahtarı gerektirmez)
 - **Hedef Yayınlama Platformu:** Vercel (ücretsiz katman)
 
@@ -106,7 +107,9 @@ Veri doğrudan EGO Cepte mobil uygulamasının kullandığı JSON uç noktasınd
 
 2. **EGO SSL Sertifika Zinciri Sorunu:**
    - EGO sunucusunun SSL zinciri standart Node `fetch` çağrılarında sertifika doğrulama hatası verebilmektedir (`curl -k` ile sorunsuz çalışır).
-   - Bu nedenle `/api/ring` rotasında `export const runtime = 'nodejs'` açıkça tanımlanmalı ve istek Node.js'in yerleşik `https` modülüyle (`rejectUnauthorized: false` ve **5 saniye timeout** ile) yapılmalıdır.
+   - Bu nedenle istek Node.js'in yerleşik `https` modülüyle (`rejectUnauthorized: false` ve **5 saniye timeout** ile) yapılmalıdır. Bu ayar **yalnızca bu tek istek için** geçerli olmalı, global olarak (`NODE_TLS_REJECT_UNAUTHORIZED`) asla kapatılmamalıdır.
+   - **Next.js 16 güncellemesi:** Projede Cache Components açık olduğu için `export const runtime = 'nodejs'` satırı **yazılmaz**; resmi dokümana göre bu export Cache Components ile desteklenmiyor ve build'i bozuyor. Cache Components zaten yalnızca Node.js runtime'ında çalıştığı için `https` modülüne erişim garanti altındadır.
+   - Route handler'ın build sırasında önceden çalıştırılıp (prerender) EGO verisini "donmuş" hâlde saklamasını engellemek için handler'ın başında `await connection()` (`next/server`) çağrılmalıdır. Böylece rota her zaman istek anında çalışır.
 
 3. **Doluluk Verisi (`doluluk`) ve Saha Doğrulaması:**
    - Eski araçlarda `{ "message": "no data" }`, yeni araçlarda ise `densityLevel` alanı döner. Geçerli bir `densityLevel` yoksa boş rozet gösterilmemeli, bileşen tamamen gizlenmelidir.
@@ -124,43 +127,109 @@ Veri doğrudan EGO Cepte mobil uygulamasının kullandığı JSON uç noktasınd
 
 6. **Next.js + Leaflet SSR Çakışması:**
    - Leaflet doğrudan `window` nesnesine ihtiyaç duyduğu için sunucu tarafında (SSR) render edilemez. Harita bileşeni kesinlikle `next/dynamic` ile `{ ssr: false }` ayarlanarak yüklenmelidir.
+   - `next/dynamic` + `ssr: false` çağrısı yalnızca bir **Client Component** (`"use client"`) içinden yapılabilir.
+
+7. **Next.js 16 Prerender Kuralı (Zaman Okuma):**
+   - Ana sayfa build sırasında statik kabuk olarak üretilir. Bu yüzden bileşenlerin render gövdesinde `Date.now()` / `new Date()` **çağrılmaz** (build hatası verir). "X sn önce" ve geri sayım hesapları `useEffect` veya interval içinde, state üzerinden yapılmalıdır.
 
 ---
 
-## 5. Aşamalı Geliştirme Planı ve Görev Takibi
+## 5. Mimari
+
+### Klasör Yapısı
+
+Bu ağaç projenin **hedef** mimarisidir; dosyaların bir kısmı henüz yoktur.
+
+- ✅ = Dosya oluşturuldu ve kullanımda.
+- ⏳ Faz N = Dosya **henüz yok**; belirtilen fazda oluşturulacak.
+
+> **Ajanlar için kurallar:**
+> - Sadece aktif fazın dosyalarını oluştur. Gelecek fazların dosyalarını, boş klasörlerini veya yer tutucularını önceden açma.
+> - Bir dosyayı oluşturduğunda bu ağaçtaki işaretini ⏳ → ✅ olarak güncelle.
+> - Ağaçta olmayan yeni bir dosya gerekiyorsa önce kullanıcıya gerekçesini sor, onay gelirse ağaca ekle.
+
+```
+src/
+├── app/
+│   ├── layout.tsx            ✅ HTML iskeleti (lang="tr", metadata, viewport)
+│   ├── page.tsx              ✅ Statik kabuk (Server Component)
+│   ├── globals.css           ✅ Tailwind giriş noktası
+│   └── api/ring/route.ts     ⏳ Faz 2 — İnce HTTP katmanı: cache + header
+├── lib/
+│   ├── config.ts             ✅ Tüm sabitler + feature flag'ler (tek doğruluk kaynağı)
+│   └── ego/                  ⏳ Faz 2 — EGO'ya özgü her şey (sadece sunucu)
+│       ├── types.ts          Ham EGO tipleri (bu klasörün dışına çıkmaz)
+│       ├── client.ts         `https` isteği (SSL + timeout + User-Agent)
+│       └── parser.ts         Saf fonksiyon: ham veri → temiz veri
+├── types/
+│   └── ring.ts               ⏳ Faz 2 — API ile UI arasındaki tip sözleşmesi
+├── hooks/
+│   └── useRingData.ts        ⏳ Faz 3 — Polling + hata/yükleniyor durumu
+└── components/               ⏳ Faz 3-4 — Sadece görüntüleme yapan bileşenler
+    └── map/                  ⏳ Faz 4 — Leaflet (ssr: false)
+```
+
+### Veri Akışı
+
+```
+Tarayıcı ──10 sn polling──▶ Vercel CDN (s-maxage=10) ──▶ /api/ring ──▶ in-memory cache ──▶ EGO
+   ▲                                                         │
+   └──────────── temiz JSON (types/ring.ts) ◀── parser.ts ◀──┘
+```
+
+### Mimari Prensipler
+
+1. **Kirli veri sınırı:** EGO'nun string sayıları, Türkçe anahtarları, `"999999"` gibi sihirli değerleri ve hatalı `label` alanı **sadece `lib/ego/` içinde** yaşar. Dışarıya yalnızca `types/ring.ts`'deki temiz, İngilizce ve doğru tiplenmiş veri çıkar.
+2. **Sorumlulukların ayrılması:** `client.ts` (ağ) → `parser.ts` (dönüştürme, saf fonksiyon) → `route.ts` (HTTP + cache). Her dosyanın değişmek için tek bir sebebi vardır.
+3. **Uçtan uca tip güvenliği:** `route.ts` ve `useRingData.ts` aynı `types/ring.ts` sözleşmesini import eder; API'nin şekli değişirse TypeScript arayüzdeki kırılmayı derleme anında yakalar.
+4. **Statik kabuk + istemci verisi:** Sayfa build'de statik üretilip CDN'den anında gelir; canlı veri tarayıcıda çekilir. EGO yavaşlasa bile kullanıcı beyaz ekran görmez.
+5. **Tek doğruluk kaynağı:** Hat, durak, süreler ve feature flag'ler yalnızca `lib/config.ts`'te tanımlanır.
+6. **Tek state sahibi:** Veri state'i yalnızca `useRingData` hook'unda tutulur; bileşenler sadece prop alıp gösterir. Ekstra state/veri kütüphanesi (Redux, SWR, React Query) kullanılmaz.
+
+---
+
+## 6. Aşamalı Geliştirme Planı ve Görev Takibi
 
 Proje aşamalı olarak aşağıdaki fazlar sırasıyla takip edilerek geliştirilecektir. Her faz tamamlandığında kod incelemesi (code review) yapılır ve onay sonrası bir sonraki faza geçilir.
 
 ### Faz 0 — Proje Dokümantasyonu ve Repo Hazırlığı
-- [x] Çalışma kurallarını içeren sade `AGENT.md` dosyasının oluşturulması
+- [x] Çalışma kurallarını içeren sade `AGENTS.md` dosyasının oluşturulması
 - [x] Proje detaylarını, veri yapısını, teknik kısıtları ve görev listesini içeren `ROADMAP.md` dosyasının oluşturulması
 - [x] Dokümantasyonun incelenmesi ve ilk Git commit/push işleminin yapılması
 
 ### Faz 1 — Proje İskeleti
-- [ ] Next.js (App Router, TypeScript, Tailwind CSS) kurulumunun yapılması
-- [ ] Temiz ve anlaşılır klasör mimarisinin oluşturulması
-- [ ] Varsayılan şablon (boilerplate) kodların temizlenmesi ve uygulamanın ayağa kaldırılması
+- [x] Next.js (App Router, TypeScript, Tailwind CSS) kurulumunun yapılması
+- [x] Temiz ve anlaşılır klasör mimarisinin oluşturulması
+- [x] Varsayılan şablon (boilerplate) kodların temizlenmesi ve uygulamanın ayağa kaldırılması
 
 ### Faz 2 — Backend & Veri Temizleme (`/api/ring`)
+> Oluşturulacak dosyalar: `src/types/ring.ts`, `src/lib/ego/types.ts`, `src/lib/ego/client.ts`, `src/lib/ego/parser.ts`, `src/app/api/ring/route.ts`
+
 - [ ] Ham EGO yanıtı ve temizlenmiş API çıktısı için TypeScript arayüzlerinin (`interface`) tanımlanması
-- [ ] `runtime = 'nodejs'` ve yerleşik `https` modülü ile (`rejectUnauthorized: false`, 5 sn timeout, zorunlu `User-Agent`) EGO istemcisinin yazılması
+- [ ] Yerleşik `https` modülü ile (`rejectUnauthorized: false`, 5 sn timeout, zorunlu `User-Agent`) EGO istemcisinin yazılması ve route'un `await connection()` ile istek anında çalışmasının garanti edilmesi
 - [ ] 10 saniyelik önbellekleme (in-memory cache + `Cache-Control: public, s-maxage=10, stale-while-revalidate=5`) mekanizmasının kurulması
 - [ ] Defansif ayrıştırma mantığının yazılması (`incoming`, `nextScheduled`, `passed`, `fetchedAt`, özel virgüllü `detay`, `trafficLevel` dönüşümü, `doluluk` kontrolü)
 - [ ] `localhost:3000/api/ring` üzerinden canlı veri testinin yapılması
 
 ### Faz 3 — Mobil Öncelikli Ana Arayüz (Haritasız)
+> Oluşturulacak dosyalar: `src/hooks/useRingData.ts`, `src/components/*` (geri sayım kartı, doluluk rozeti, ring listesi, canlılık göstergesi). Güncellenecek: `src/app/page.tsx`
+
 - [ ] En üstte sıradaki ring için büyük geri sayım kartının, araç tipi (Körüklü/Solo) ve trafik durumu bilgilerinin oluşturulması
 - [ ] Saha gözlemi için feature flag ile kolayca açılıp kapatılabilen izole doluluk rozeti bileşeninin eklenmesi
 - [ ] Alt bölümde yaklaşan diğer ringlerin (`incoming`) ve ilk durak planlı kalkış bilgisinin (`nextScheduled`) listelenmesi
 - [ ] 10 saniyede bir otomatik yenileme (polling) ve *"Canlı • X sn önce güncellendi"* göstergesinin eklenmesi
 
 ### Faz 4 — Canlı Harita Entegrasyonu
+> Oluşturulacak dosyalar: `src/components/map/*` (Leaflet harita bileşeni + `ssr: false` ile yükleyen sarmalayıcı)
+
 - [ ] `leaflet` ve `react-leaflet` kurulumunun yapılması, `next/dynamic` (`{ ssr: false }`) ile SSR çakışmasının önlenmesi
 - [ ] Ücretsiz CartoDB Voyager harita altlığının entegre edilmesi
 - [ ] Beytepe Metro durağı (`10620`) sabit konum pininin haritaya yerleştirilmesi
 - [ ] Yaklaşan ringlerin canlı konumlarının ve `aci` değerine göre yönü dönen özel otobüs ikonlarının eklenmesi
 
 ### Faz 5 — Hata/Boş Durum Cilası ve Vercel Hazırlığı
+> Güncellenecek dosyalar: mevcut bileşenler, `src/app/favicon.ico` (özel ikon)
+
 - [ ] Gece saatleri / aktif sefer bulunmayan durumlar için boş durum (empty state) ekranının tamamlanması
 - [ ] EGO sunucu hatası, timeout ve bağlantı kopması senaryoları için hata / yeniden deneme kartının eklenmesi
 - [ ] Mobil deneyim iyileştirmeleri ve son arayüz dokunuşlarının yapılması
