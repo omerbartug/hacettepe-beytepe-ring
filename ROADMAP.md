@@ -154,15 +154,15 @@ src/
 │   ├── layout.tsx            ✅ HTML iskeleti (lang="tr", metadata, viewport)
 │   ├── page.tsx              ✅ Statik kabuk (Server Component)
 │   ├── globals.css           ✅ Tailwind giriş noktası
-│   └── api/ring/route.ts     ⏳ Faz 2 — İnce HTTP katmanı: cache + header
+│   └── api/ring/route.ts     ✅ İnce HTTP katmanı: cache + header
 ├── lib/
 │   ├── config.ts             ✅ Tüm sabitler + feature flag'ler (tek doğruluk kaynağı)
-│   └── ego/                  ⏳ Faz 2 — EGO'ya özgü her şey (sadece sunucu)
-│       ├── types.ts          Ham EGO tipleri (bu klasörün dışına çıkmaz)
-│       ├── client.ts         `https` isteği (SSL + timeout + User-Agent)
-│       └── parser.ts         Saf fonksiyon: ham veri → temiz veri
+│   └── ego/                  ✅ EGO'ya özgü her şey (sadece sunucu)
+│       ├── types.ts          ✅ Ham EGO tipleri (bu klasörün dışına çıkmaz)
+│       ├── client.ts         ✅ `https` isteği (SSL + timeout + User-Agent + runtime doğrulama)
+│       └── parser.ts         ✅ Saf fonksiyon: ham veri → temiz veri
 ├── types/
-│   └── ring.ts               ⏳ Faz 2 — API ile UI arasındaki tip sözleşmesi
+│   └── ring.ts               ✅ API ile UI arasındaki tip sözleşmesi
 ├── hooks/
 │   └── useRingData.ts        ⏳ Faz 3 — Polling + hata/yükleniyor durumu
 └── components/               ⏳ Faz 3-4 — Sadece görüntüleme yapan bileşenler
@@ -205,11 +205,11 @@ Proje aşamalı olarak aşağıdaki fazlar sırasıyla takip edilerek geliştiri
 ### Faz 2 — Backend & Veri Temizleme (`/api/ring`)
 > Oluşturulacak dosyalar: `src/types/ring.ts`, `src/lib/ego/types.ts`, `src/lib/ego/client.ts`, `src/lib/ego/parser.ts`, `src/app/api/ring/route.ts`
 
-- [ ] Ham EGO yanıtı ve temizlenmiş API çıktısı için TypeScript arayüzlerinin (`interface`) tanımlanması
-- [ ] Yerleşik `https` modülü ile (`rejectUnauthorized: false`, 5 sn timeout, zorunlu `User-Agent`) EGO istemcisinin yazılması ve route'un `await connection()` ile istek anında çalışmasının garanti edilmesi
-- [ ] 10 saniyelik önbellekleme (in-memory cache + `Cache-Control: public, s-maxage=10, stale-while-revalidate=5`) mekanizmasının kurulması
-- [ ] Defansif ayrıştırma mantığının yazılması (`incoming`, `nextScheduled`, `passed`, `fetchedAt`, özel virgüllü `detay`, `trafficLevel` dönüşümü, `doluluk` kontrolü)
-- [ ] `localhost:3000/api/ring` üzerinden canlı veri testinin yapılması
+- [x] Ham EGO yanıtı ve temizlenmiş API çıktısı için TypeScript arayüzlerinin (`interface`) tanımlanması
+- [x] Yerleşik `https` modülü ile (`rejectUnauthorized: false`, 5 sn timeout, zorunlu `User-Agent`) EGO istemcisinin yazılması ve route'un `await connection()` ile istek anında çalışmasının garanti edilmesi
+- [x] 10 saniyelik önbellekleme (in-memory cache + `Cache-Control: public, s-maxage=10, stale-while-revalidate=5`) mekanizmasının kurulması
+- [x] Defansif ayrıştırma mantığının yazılması (`incoming`, `nextScheduled`, `passed`, `fetchedAt`, özel virgüllü `detay`, `trafficLevel` dönüşümü, `doluluk` kontrolü)
+- [x] `localhost:3000/api/ring` üzerinden canlı veri testinin yapılması
 
 ### Faz 3 — Mobil Öncelikli Ana Arayüz (Haritasız)
 > Oluşturulacak dosyalar: `src/hooks/useRingData.ts`, `src/components/*` (geri sayım kartı, doluluk rozeti, ring listesi, canlılık göstergesi). Güncellenecek: `src/app/page.tsx`
@@ -226,6 +226,7 @@ Proje aşamalı olarak aşağıdaki fazlar sırasıyla takip edilerek geliştiri
 - [ ] Ücretsiz CartoDB Voyager harita altlığının entegre edilmesi
 - [ ] Beytepe Metro durağı (`10620`) sabit konum pininin haritaya yerleştirilmesi
 - [ ] Yaklaşan ringlerin canlı konumlarının ve `aci` değerine göre yönü dönen özel otobüs ikonlarının eklenmesi
+- [ ] 10 saniyelik konum güncellemelerinde ikonun zıplamaması için akıcı hareket (interpolation) mantığının kurulması: ileri tahmin (extrapolation) yerine iki gerçek GPS noktası arasında yumuşak kaydırma; 130 ring güzergahı sabit olduğu için mümkünse sabit güzergah çizgisi (polyline) üzerinden yol kıvrımlarını takip ederek ilerletme
 
 ### Faz 5 — Hata/Boş Durum Cilası ve Vercel Hazırlığı
 > Güncellenecek dosyalar: mevcut bileşenler, `src/app/favicon.ico` (özel ikon)
