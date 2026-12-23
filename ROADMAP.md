@@ -89,6 +89,7 @@ Veri doğrudan EGO Cepte mobil uygulamasının kullandığı JSON uç noktasınd
 1. **`nextScheduled` (Planlı Kalkış):**
    - `arac_no === "-"` olan satırdır.
    - Henüz yola çıkmamış, ilk duraktan kalkacak bir sonraki sefer bilgisini (`sure`) verir.
+   - Ham metin (örn. `"Sonraki Hareket Saati İlk Duraktan\n16:30 / 3 dk Sonra"`) parser içinde ayrıştırılır: kalkış saati (`16:30`) ve kalkışa kalan dakika (`3`) ayrı alanlara çıkarılır. Ham metin arayüze sızmaz.
 2. **`incoming` (Durağa Gelen Canlı Ringler):**
    - `arac_no !== "-"` **VE** `durum !== "gecti"` **VE** `Number(saniye) < 999999` koşullarını sağlayan araçlardır.
    - `saniye` değerine göre **küçükten büyüğe** (durağa en yakın araç ilk sırada olacak şekilde) sıralanmalıdır.
@@ -122,7 +123,7 @@ Veri doğrudan EGO Cepte mobil uygulamasının kullandığı JSON uç noktasınd
 
 5. **Tutarsız Metinler ve Hata Senaryoları (Defensive Parsing):**
    - `detay` alanında standart virgül (`,`) yerine özel alt virgül karakteri (`‚` - U+201A) gelebilmektedir (`"Körüklü‚ Engelli"`). Virgülle bölme yerine metnin `"Körüklü"` veya `"Solo"` içerip içermediği güvenli şekilde kontrol edilmelidir.
-   - Gece saatlerinde veya sefer dışı zamanlarda `incoming` ya da tüm `table` dizisi boş dönebilir. Uygulama çökmemeli; temiz bir boş durum (empty state) ve varsa `nextScheduled` bilgisini göstermelidir.
+   - Gece saatlerinde sefer bittiğinde EGO art arda iki `arac_no: "-"` satırı gönderebilmektedir: `"Hattın Bugün İçin Başka Servisi Yok"` ve `"Bugün İçin Son Hareket Saati\n01:25"`. İkinci satırdaki geçmiş saat (`"Son Hareket"`) kesinlikle gelecekteki bir `nextScheduled` (`"Sonraki Hareket"`) olarak yorumlanmamalı; `isServiceEnded` olarak işaretlenip arayüzde sade şekilde *"Hattın bugün için başka servisi yok"* gösterilmelidir.
    - EGO sunucusu yanıt vermezse veya zaman aşımına uğrarsa beyaz ekran yerine şık bir hata / yeniden deneme (retry) kartı gösterilmelidir.
 
 6. **Next.js + Leaflet SSR Çakışması:**
@@ -131,6 +132,10 @@ Veri doğrudan EGO Cepte mobil uygulamasının kullandığı JSON uç noktasınd
 
 7. **Next.js 16 Prerender Kuralı (Zaman Okuma):**
    - Ana sayfa build sırasında statik kabuk olarak üretilir. Bu yüzden bileşenlerin render gövdesinde `Date.now()` / `new Date()` **çağrılmaz** (build hatası verir). "X sn önce" ve geri sayım hesapları `useEffect` veya interval içinde, state üzerinden yapılmalıdır.
+
+8. **Geri Sayım Sıçraması (ETA Titremesi) ve CDN Önbellek Yaşı (`Age`):**
+   - **Küçük yukarı sıçramaları sönümleme (< 30 sn):** İstemci 10 saniyelik yoklamalar arasında süreyi yerel olarak aşağı sayar. Yeni gelen EGO tahmini o an ekranda gösterilen süreden **30 saniyeden daha az** yüksekse (ör. EGO kendi sayacını henüz yenilemediği için) ekrandaki değer geri yükseltilmez; fark 30 saniyeyi aşarsa gerçek gecikme kabul edilip yeni değere geçilir.
+   - **Olası Vercel CDN önbellek gecikmesi (izlenecek):** Geri sayım, verinin tarayıcıya ulaştığı ana (`receivedAtMs`) göre hesaplanır. Vercel CDN'den (`s-maxage=10`, `stale-while-revalidate=5`) önbellekte beklemiş bir yanıt geldiğinde geri sayım birkaç saniye iyimser kalabilir. Şu an ek karmaşıklık eklenmez; sahada anlamlı bir sapma görülürse `useRingData` içinde HTTP `Age` başlığı okunarak `receivedAtMs` değerinden düşülür (2–3 satırlık düzeltme).
 
 ---
 
@@ -153,19 +158,28 @@ src/
 ├── app/
 │   ├── layout.tsx            ✅ HTML iskeleti (lang="tr", metadata, viewport)
 │   ├── page.tsx              ✅ Statik kabuk (Server Component)
-│   ├── globals.css           ✅ Tailwind giriş noktası
+│   ├── globals.css           ✅ Tailwind giriş noktası + tasarım token'ları (@theme)
 │   └── api/ring/route.ts     ✅ İnce HTTP katmanı: cache + header
 ├── lib/
 │   ├── config.ts             ✅ Tüm sabitler + feature flag'ler (tek doğruluk kaynağı)
+│   ├── format.ts             ✅ Saf UI yardımcıları (Türkçe etiketler, renk tonları, süre metinleri)
 │   └── ego/                  ✅ EGO'ya özgü her şey (sadece sunucu)
 │       ├── types.ts          ✅ Ham EGO tipleri (bu klasörün dışına çıkmaz)
 │       ├── client.ts         ✅ `https` isteği (SSL + timeout + User-Agent + runtime doğrulama)
 │       └── parser.ts         ✅ Saf fonksiyon: ham veri → temiz veri
 ├── types/
 │   └── ring.ts               ✅ API ile UI arasındaki tip sözleşmesi
-├── hooks/
-│   └── useRingData.ts        ⏳ Faz 3 — Polling + hata/yükleniyor durumu
-└── components/               ⏳ Faz 3-4 — Sadece görüntüleme yapan bileşenler
+├── hooks/                    ✅ İstemci tarafı state
+│   ├── useRingData.ts        ✅ Polling + hata/yükleniyor durumu
+│   └── useNow.ts             ✅ Saniyelik saat (geri sayım + "X sn önce")
+└── components/               ✅ Sadece görüntüleme yapan bileşenler
+    ├── RingDashboard.tsx     ✅ Tek client girişi: hook + üst alan/sheet düzeni
+    ├── StopHeader.tsx        ✅ Hat rozeti + durak adı + canlılık
+    ├── LiveIndicator.tsx     ✅ "Canlı • X sn önce"
+    ├── NextRingCard.tsx      ✅ Büyük geri sayım kartı
+    ├── TrafficBadge.tsx      ✅ Trafik + gecikme çipi
+    ├── OccupancyBadge.tsx    ✅ İzole doluluk rozeti (feature flag)
+    ├── UpcomingList.tsx      ✅ Sonraki 2 ring + planlı kalkış
     └── map/                  ⏳ Faz 4 — Leaflet (ssr: false)
 ```
 
@@ -212,12 +226,14 @@ Proje aşamalı olarak aşağıdaki fazlar sırasıyla takip edilerek geliştiri
 - [x] `localhost:3000/api/ring` üzerinden canlı veri testinin yapılması
 
 ### Faz 3 — Mobil Öncelikli Ana Arayüz (Haritasız)
-> Oluşturulacak dosyalar: `src/hooks/useRingData.ts`, `src/components/*` (geri sayım kartı, doluluk rozeti, ring listesi, canlılık göstergesi). Güncellenecek: `src/app/page.tsx`
+> Oluşturulacak dosyalar: `src/hooks/useRingData.ts`, `src/hooks/useNow.ts`, `src/lib/format.ts`, `src/components/*` (pano, durak başlığı, geri sayım kartı, trafik ve doluluk rozetleri, ring listesi, canlılık göstergesi). Güncellenecek: `src/app/page.tsx`, `src/app/layout.tsx`, `src/app/globals.css`, `src/lib/ego/parser.ts`, `src/types/ring.ts` (`nextScheduled` yapılandırması)
+>
+> Tasarım: Martı tarzı (üst alan + alttan binen beyaz sheet, yuvarlak kartlar, büyük tipografi), vurgu rengi tatlı bir mavi tonu. Üst alan Faz 4'te haritaya dönüşecek şekilde kurulur.
 
-- [ ] En üstte sıradaki ring için büyük geri sayım kartının, araç tipi (Körüklü/Solo) ve trafik durumu bilgilerinin oluşturulması
-- [ ] Saha gözlemi için feature flag ile kolayca açılıp kapatılabilen izole doluluk rozeti bileşeninin eklenmesi
-- [ ] Alt bölümde yaklaşan diğer ringlerin (`incoming`) ve ilk durak planlı kalkış bilgisinin (`nextScheduled`) listelenmesi
-- [ ] 10 saniyede bir otomatik yenileme (polling) ve *"Canlı • X sn önce güncellendi"* göstergesinin eklenmesi
+- [x] En üstte sıradaki ring için büyük geri sayım kartının, araç boyutu (Büyük/Küçük), aracın bulunduğu kampüs durağı (`durak_sira_no` 1–8 → *Teknokent, Hukuk Fakültesi, Gün Hastanesi, ATM / Main Durak, Emine Şerife, Nizamiye, Metroya doğru yolda, Metroda*) ve trafik durumu bilgilerinin oluşturulması
+- [x] Saha gözlemi için feature flag ile kolayca açılıp kapatılabilen izole doluluk rozeti bileşeninin eklenmesi
+- [x] Alt bölümde bir sonraki ve ondan sonraki ringin (`incoming[1]`, `incoming[2]`) listelenmesi; henüz yola çıkmamış bir sıra varsa o satırın `nextScheduled` ile doldurulması (örn. *"İlk duraktan kalkmasına: 7 dk"*), yolda hiç araç yokken ise `nextScheduled` bilgisinin doğrudan ana kartta gösterilmesi
+- [x] 10 saniyede bir otomatik yenileme (polling) ve *"Canlı • X sn önce"* göstergesinin eklenmesi
 
 ### Faz 4 — Canlı Harita Entegrasyonu
 > Oluşturulacak dosyalar: `src/components/map/*` (Leaflet harita bileşeni + `ssr: false` ile yükleyen sarmalayıcı)
@@ -225,7 +241,7 @@ Proje aşamalı olarak aşağıdaki fazlar sırasıyla takip edilerek geliştiri
 - [ ] `leaflet` ve `react-leaflet` kurulumunun yapılması, `next/dynamic` (`{ ssr: false }`) ile SSR çakışmasının önlenmesi
 - [ ] Ücretsiz CartoDB Voyager harita altlığının entegre edilmesi
 - [ ] Beytepe Metro durağı (`10620`) sabit konum pininin haritaya yerleştirilmesi
-- [ ] Yaklaşan ringlerin canlı konumlarının ve `aci` değerine göre yönü dönen özel otobüs ikonlarının eklenmesi
+- [ ] Halihazırda yolda olan **tüm** ringlerin (yaklaşan `incoming` + durağı geçmiş `passed`) canlı konumlarının ve `aci` değerine göre yönü dönen özel otobüs ikonlarının eklenmesi (durağı geçmiş ringler görsel olarak soluk gösterilir)
 - [ ] 10 saniyelik konum güncellemelerinde ikonun zıplamaması için akıcı hareket (interpolation) mantığının kurulması: ileri tahmin (extrapolation) yerine iki gerçek GPS noktası arasında yumuşak kaydırma; 130 ring güzergahı sabit olduğu için mümkünse sabit güzergah çizgisi (polyline) üzerinden yol kıvrımlarını takip ederek ilerletme
 
 ### Faz 5 — Hata/Boş Durum Cilası ve Vercel Hazırlığı

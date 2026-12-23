@@ -1,0 +1,196 @@
+// Arayüzün kullandığı saf (pure) biçimlendirme yardımcıları.
+// "Büyük" / "Küçük" yazısı, "yoğun trafik = turuncu" kararı veya "X sn önce" metni gibi
+// görüntüleme kuralları tek bir yerde durur; bileşenler sadece bu fonksiyonları çağırır.
+// Hiçbir fonksiyon kendi içinde `Date.now()` çağırmaz: "şu an" her zaman parametre olarak gelir.
+// Böylece fonksiyonlar test edilebilir kalır ve Next.js prerender kuralı ihlal edilmez.
+
+import {
+  ARRIVING_THRESHOLD_SECONDS,
+  ETA_UPWARD_JITTER_SECONDS,
+  LINE_STOP_LABELS,
+} from "@/lib/config";
+import type { TrafficLevel, VehicleType } from "@/types/ring";
+
+/**
+ * Rozet/çiplerin renk tonu. Bileşenler bu anlamsal tonu kendi Tailwind sınıflarına çevirir;
+ * böylece "neyin uyarı olduğu" (burası) ile "uyarının nasıl göründüğü" (bileşen) ayrı kalır.
+ */
+export type Tone = "ok" | "warn" | "danger" | "neutral";
+
+// --- Araç tipi ---
+
+const VEHICLE_TYPE_LABELS: Record<VehicleType, string | null> = {
+  articulated: "Büyük",
+  solo: "Küçük",
+  unknown: null,
+};
+
+/** Araç tipini Türkçe etikete çevirir. Tip bilinmiyorsa `null` döner (çip hiç gösterilmez). */
+export function formatVehicleType(type: VehicleType): string | null {
+  return VEHICLE_TYPE_LABELS[type];
+}
+
+// --- Trafik ---
+
+const TRAFFIC_LABELS: Record<TrafficLevel, string> = {
+  normal: "Trafik akıcı",
+  busy: "Trafik yoğun",
+  very_busy: "Trafik çok yoğun",
+};
+
+const TRAFFIC_TONES: Record<TrafficLevel, Tone> = {
+  normal: "ok",
+  busy: "warn",
+  very_busy: "danger",
+};
+
+/** Temizlenmiş trafik seviyesini kendi Türkçe etiketimize çevirir (EGO'nun hatalı `label` alanı kullanılmaz). */
+export function formatTrafficLevel(level: TrafficLevel): string {
+  return TRAFFIC_LABELS[level];
+}
+
+/** Trafik seviyesinin renk tonu. */
+export function getTrafficTone(level: TrafficLevel): Tone {
+  return TRAFFIC_TONES[level];
+}
+
+/** Parser'ın süzdüğü pozitif gecikmeyi metne çevirir; gecikme yoksa `null` (metin gizlenir). */
+export function formatDelay(delayMinutes: number | null): string | null {
+  return delayMinutes === null ? null : `+${delayMinutes} dk gecikme`;
+}
+
+// --- Doluluk ---
+
+/**
+ * EGO'nun serbest metin doluluk seviyesinden (örn. "boş") renk tonu tahmin eder.
+ * Metnin kendisi değiştirilmez; sadece rengi seçilir. Tanınmayan değerler nötr gri kalır.
+ * "yarı dolu" gibi ifadeler yanlışlıkla "dolu" sayılmasın diye ara seviye önce kontrol edilir.
+ */
+export function getOccupancyTone(level: string): Tone {
+  const normalized = level.toLocaleLowerCase("tr-TR");
+
+  if (normalized.includes("boş")) return "ok";
+  if (normalized.includes("orta") || normalized.includes("yarı")) return "warn";
+  if (normalized.includes("dolu") || normalized.includes("kalabalık")) return "danger";
+  return "neutral";
+}
+
+// --- Durak ve süre ---
+
+/** Seçili durağa kalan durak sayısını metne çevirir (yedek gösterim). */
+export function formatStopsAway(stopsAway: number | null): string | null {
+  if (stopsAway === null) return null;
+  if (stopsAway === 0) return "Durakta";
+  return `${stopsAway} durak uzakta`;
+}
+
+/**
+ * Aracın şu an güzergahta nerede olduğunu öğrenci diliyle döner (örn. "Nizamiye", "ATM / Main Durak").
+ * `LINE_STOP_LABELS` içinde tanımlı olmayan bir durak sırası gelirse (örn. ileride farklı duraklar)
+ * yedek olarak kalan durak sayısına (`formatStopsAway`) düşer.
+ */
+export function formatBusLocation(
+  currentStopOrder: number | null,
+  stopsAway: number | null = null,
+): string | null {
+  if (currentStopOrder !== null) {
+    const label = LINE_STOP_LABELS[currentStopOrder];
+    if (label) {
+      return label;
+    }
+  }
+
+  return formatStopsAway(stopsAway);
+}
+
+/**
+ * API'nin verdiği `etaSeconds` değerinden, verinin tarayıcıya ulaştığı andan bu yana geçen
+ * süreyi düşerek "şu an" kalan saniyeyi hesaplar. Böylece veri 10 sn'de bir gelse de
+ * ekrandaki geri sayım her saniye akar.
+ * Sunucunun saati yerine istemcinin kendi saatleri (`receivedAtMs`, `nowMs`) kullanıldığı için
+ * telefonun saati yanlış ayarlı olsa bile sonuç doğru kalır (iki değer aynı saatten okunur).
+ */
+export function getRemainingSeconds(
+  etaSeconds: number,
+  receivedAtMs: number,
+  nowMs: number,
+): number {
+  const elapsedSeconds = Math.floor((nowMs - receivedAtMs) / 1000);
+  return Math.max(0, etaSeconds - elapsedSeconds);
+}
+
+/**
+ * 10 saniyelik yoklamalarda geri sayımın küçük farklarla yukarı zıplamasını önler.
+ * Yeni EGO tahmini (`newEtaSeconds`), o an ekranda akan süreden (`currentRemainingSeconds`)
+ * pozitif ama `ETA_UPWARD_JITTER_SECONDS` (30 sn) değerinden az fazlaysa mevcut akış korunur.
+ * Süre azaldıysa veya fark >= 30 sn ise (gerçek trafik gecikmesi) yeni değer kabul edilir.
+ */
+export function smoothEtaSeconds(
+  newEtaSeconds: number,
+  currentRemainingSeconds: number,
+): number {
+  if (currentRemainingSeconds <= 0) {
+    return newEtaSeconds;
+  }
+
+  const upwardDiff = newEtaSeconds - currentRemainingSeconds;
+  if (upwardDiff > 0 && upwardDiff < ETA_UPWARD_JITTER_SECONDS) {
+    return currentRemainingSeconds;
+  }
+
+  return newEtaSeconds;
+}
+
+/** Kalan saniyeyi dakikaya yukarı yuvarlar (EGO'nun "9 dk" gösterimiyle uyumlu). */
+export function toEtaMinutes(seconds: number): number {
+  return Math.ceil(seconds / 60);
+}
+
+/** Ring durağa çok yakın mı? (Dakika yerine "Gelmek üzere" yazmak için.) */
+export function isArriving(seconds: number): boolean {
+  return seconds < ARRIVING_THRESHOLD_SECONDS;
+}
+
+/**
+ * İlk duraktan planlı kalkışa kalan dakikadan, veri alındığından beri geçen tam dakikaları düşer.
+ * Normal 10 sn'lik yoklamada `elapsedMinutes` 0 olduğu için EGO'nun değeri korunur;
+ * bağlantı gecikirse ekrandaki dakikanın donup kalmasını önler.
+ */
+export function getRemainingScheduledMinutes(
+  minutesUntilDeparture: number | null,
+  receivedAtMs: number | null,
+  nowMs: number | null,
+): number | null {
+  if (minutesUntilDeparture === null) {
+    return null;
+  }
+
+  if (receivedAtMs === null || nowMs === null) {
+    return Math.max(0, minutesUntilDeparture);
+  }
+
+  const elapsedMinutes = Math.max(0, Math.floor((nowMs - receivedAtMs) / 60_000));
+  return Math.max(0, minutesUntilDeparture - elapsedMinutes);
+}
+
+/** "Canlı • X sn önce" göstergesi için geçen süreyi kısa Türkçe metne çevirir. */
+export function formatSecondsAgo(seconds: number): string {
+  if (seconds < 5) return "az önce";
+  if (seconds < 60) return `${seconds} sn önce`;
+  return `${Math.floor(seconds / 60)} dk önce`;
+}
+
+/**
+ * Saat biçimlendiricisi modül seviyesinde BİR KEZ oluşturulur (her render'da yeniden kurmak pahalıdır).
+ * Saat dilimi sabit: kullanıcı yurt dışı ayarlı bir telefonla baksa bile Ankara saati görünür.
+ */
+const clockFormatter = new Intl.DateTimeFormat("tr-TR", {
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Istanbul",
+});
+
+/** Milisaniye cinsinden zaman damgasını "16:42" biçiminde saate çevirir. */
+export function formatClockTime(timestampMs: number): string {
+  return clockFormatter.format(timestampMs);
+}

@@ -8,6 +8,7 @@ import type {
   Coordinates,
   RingBus,
   RingResponse,
+  ScheduledDeparture,
   TrafficLevel,
   VehicleType,
 } from "@/types/ring";
@@ -146,6 +147,66 @@ function parseOccupancy(
   return { level, snapshotTime };
 }
 
+/** Metindeki "16:30" gibi saat ifadesini yakalar (saat ve dakika ayrı gruplarda). */
+const CLOCK_TIME_PATTERN = /\b(\d{1,2}):(\d{2})\b/;
+
+/** Metindeki "3 dk" gibi dakika ifadesini yakalar. */
+const MINUTES_PATTERN = /(\d+)\s*dk/i;
+
+/**
+ * "Bugün İçin Son Hareket Saati\n01:25" satırındaki "son hareket" ifadesini yakalar.
+ * Kelime sınırı (`\b`) sayesinde gündüz gelen "Sonraki Hareket Saati" metniyle asla eşleşmez.
+ */
+const LAST_DEPARTURE_PATTERN = /\bson\s+hareket\b/;
+
+/**
+ * EGO'nun `arac_no === "-"` satırında günün seferlerinin bittiğini bildiren metinleri tanır
+ * (örn. "Hattın Bugün İçin Başka Servisi Yok", "Bugün İçin Son Hareket Saati\n01:25").
+ */
+function isServiceEndedText(text: string): boolean {
+  const normalized = text.toLocaleLowerCase("tr-TR");
+  return (
+    normalized.includes("servisi yok") ||
+    normalized.includes("servis yok") ||
+    normalized.includes("seferi yok") ||
+    normalized.includes("sefer yok") ||
+    LAST_DEPARTURE_PATTERN.test(normalized)
+  );
+}
+
+/**
+ * EGO'nun planlı kalkış metnini (örn. "Sonraki Hareket Saati İlk Duraktan\n16:30 / 3 dk Sonra")
+ * temiz `ScheduledDeparture` yapısına çevirir.
+ * Gün sonu bilgi satırları ("Bugün İçin Son Hareket Saati 01:25" vb.) gelecekteki bir sefer
+ * sanılmasın diye önce `isServiceEndedText` ile elenir.
+ */
+function parseScheduledDeparture(text: string | null | undefined): ScheduledDeparture | null {
+  const cleanText = parseNonEmptyString(text);
+  if (!cleanText || isServiceEndedText(cleanText)) {
+    return null;
+  }
+
+  // Saat: geçerli aralıkta değilse (örn. "27:90") yok sayılır; tek haneli saat "09:05" biçimine tamamlanır.
+  let departureTime: string | null = null;
+  const timeMatch = CLOCK_TIME_PATTERN.exec(cleanText);
+  if (timeMatch) {
+    const hours = Number(timeMatch[1]);
+    const minutes = Number(timeMatch[2]);
+    if (hours < 24 && minutes < 60) {
+      departureTime = `${String(hours).padStart(2, "0")}:${timeMatch[2]}`;
+    }
+  }
+
+  const minutesMatch = MINUTES_PATTERN.exec(cleanText);
+  const minutesUntilDeparture = minutesMatch ? Number(minutesMatch[1]) : null;
+
+  if (departureTime === null && minutesUntilDeparture === null) {
+    return null;
+  }
+
+  return { departureTime, minutesUntilDeparture };
+}
+
 /**
  * Tek bir ham EGO araç satırını temiz `RingBus` nesnesine dönüştürür.
  * Önceki tüm yardımcı fonksiyonları (`parseFiniteNumber`, `parseVehicleDetails`,
@@ -177,8 +238,12 @@ function parseBusRow(row: RawEgoRow, isPassed: boolean): RingBus | null {
   const coordinates: Coordinates | null =
     lat !== null && lng !== null && (lat !== 0 || lng !== 0) ? { lat, lng } : null;
 
-  // Kaç durak kaldığını hesapla (örn. seçili durak 8, araç 1. duraktaysa -> 7 durak kaldı).
-  const currentStopOrder = parseFiniteNumber(row.durak_sira_no);
+  // Aracın mevcut durak sırası (`durak_sira_no`) ve seçili durağa kalan durak farkı.
+  const rawCurrentStopOrder = parseFiniteNumber(row.durak_sira_no);
+  const currentStopOrder =
+    rawCurrentStopOrder !== null && rawCurrentStopOrder > 0
+      ? Math.trunc(rawCurrentStopOrder)
+      : null;
   const selectedStopOrder = parseFiniteNumber(row.secili_durak_sira_no);
   const stopsAway =
     !isPassed &&
@@ -198,6 +263,7 @@ function parseBusRow(row: RawEgoRow, isPassed: boolean): RingBus | null {
     coordinates,
     heading: parseFiniteNumber(row.aci),
     speedKmh: parseFiniteNumber(row.hiz),
+    currentStopOrder,
     stopsAway,
     occupancy: parseOccupancy(row.doluluk),
     traffic: parseTraffic(row.trafik),
@@ -215,17 +281,26 @@ export function parseEgoResponse(
 ): RingResponse {
   const rows = Array.isArray(raw.table) ? raw.table : [];
 
-  let nextScheduled: string | null = null;
+  let nextScheduled: ScheduledDeparture | null = null;
+  let isServiceEnded = false;
   const incoming: RingBus[] = [];
   const passed: RingBus[] = [];
 
   for (const row of rows) {
     const busId = parseNonEmptyString(row.arac_no);
 
-    // 1. Planlı kalkış satırı: `arac_no === "-"` (henüz yola çıkmamış sıradaki sefer).
+    // 1. Durum veya planlı kalkış satırı: `arac_no === "-"`.
+    // Gece sefer bittiğinde EGO art arda iki `-` satırı döner:
+    //   1) "Hattın Bugün İçin Başka Servisi Yok"
+    //   2) "Bugün İçin Son Hareket Saati\n01:25"
+    // İlk satır gün sonunu işaretlediğinde ikinci satırdaki "01:25" asla yeni sefer sayılmaz.
     if (busId === "-") {
-      if (nextScheduled === null) {
-        nextScheduled = parseNonEmptyString(row.sure);
+      const cleanSure = parseNonEmptyString(row.sure);
+      if (cleanSure && isServiceEndedText(cleanSure)) {
+        isServiceEnded = true;
+        nextScheduled = null;
+      } else if (!isServiceEnded && nextScheduled === null) {
+        nextScheduled = parseScheduledDeparture(cleanSure);
       }
       continue;
     }
@@ -272,6 +347,7 @@ export function parseEgoResponse(
     incoming,
     passed,
     nextScheduled,
+    isServiceEnded,
     fetchedAt,
   };
 }

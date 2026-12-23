@@ -1,1 +1,43 @@
 @import "tailwindcss";
+
+/*
+ * Tasarım token'ları (Martı tarzı, tatlı mavi vurgu).
+ * Tailwind v4'te `@theme` içine yazılan her değişken otomatik olarak bir utility sınıfına dönüşür:
+ *   --color-brand-500  →  bg-brand-500, text-brand-500, border-brand-500 ...
+ *   --radius-sheet     →  rounded-sheet
+ *   --shadow-sheet     →  shadow-sheet
+ * Renk veya köşe yuvarlaklığı değişecekse SADECE burası değişir; bileşenlere dokunulmaz.
+ */
+@theme {
+  /* Vurgu rengi: yumuşak, tatlı bir mavi skalası (açıktan koyuya). */
+  --color-brand-50: #eef5ff;
+  --color-brand-100: #dbe9ff;
+  --color-brand-200: #bfd8ff;
+  --color-brand-300: #93bdff;
+  --color-brand-400: #63a0ff;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #2b6fe0;
+  --color-brand-700: #2259b8;
+
+  /* Metin ve zemin renkleri (Uber'deki siyah/beyaz kontrast hissi). */
+  --color-ink: #0b0d12;
+  --color-ink-soft: #5b6472;
+  --color-surface: #f4f6f9;
+
+  /* Alttan binen beyaz kartın (sheet) ve iç kartların köşe yuvarlaklığı. */
+  --radius-sheet: 1.75rem;
+  --radius-card: 1.25rem;
+
+  /* Sheet'in üst alana bindiği yerdeki yumuşak gölge. */
+  --shadow-sheet: 0 -8px 32px rgb(11 13 18 / 0.08);
+  --shadow-card: 0 4px 20px rgb(11 13 18 / 0.06);
+}
+
+/*
+ * Font değişkeni `layout.tsx`'te next/font tarafından <html> etiketine eklenir (--font-jakarta).
+ * `inline` anahtar kelimesi: Tailwind'in değeri kopyalamak yerine `var(--font-jakarta)`
+ * referansını doğrudan kullanmasını sağlar (değişken çalışma anında tanımlandığı için gerekli).
+ */
+@theme inline {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+}

@@ -61,6 +61,8 @@ export interface RingBus {
   heading: number | null;
   /** Anlık hız (km/saat; yoksa null). */
   speedKmh: number | null;
+  /** Aracın güzergah üzerindeki mevcut durak sıra numarası (`durak_sira_no`, örn. 1..8; yoksa null). */
+  currentStopOrder: number | null;
   /** Seçili durağa kalan durak sayısı (hesaplanamazsa veya geçtiyse null). */
   stopsAway: number | null;
   /** Araç doluluk bilgisi (veri yoksa null; arayüzde gizlenir). */
@@ -69,6 +71,17 @@ export interface RingBus {
   traffic: BusTraffic | null;
   /** EGO'nun bildirdiği son konum güncelleme zamanı (örn. "20.12.2026 16:26:37"). */
   locationUpdatedAt: string | null;
+}
+
+/**
+ * İlk duraktan henüz kalkmamış bir sonraki planlı sefer.
+ * EGO bu bilgiyi tek bir serbest metin olarak verir; parser onu bu iki temiz alana ayırır.
+ */
+export interface ScheduledDeparture {
+  /** İlk duraktan kalkış saati ("HH:MM", örn. "16:30"). Metinden çıkarılamazsa null. */
+  departureTime: string | null;
+  /** İlk duraktan kalkışa kalan süre (dakika). Metinden çıkarılamazsa null. */
+  minutesUntilDeparture: number | null;
 }
 
 /** `/api/ring` uç noktasının başarılı (200) JSON yanıt sözleşmesi. */
@@ -83,8 +96,10 @@ export interface RingResponse {
   incoming: RingBus[];
   /** Durağı geçmiş olan ringler. */
   passed: RingBus[];
-  /** İlk duraktan kalkacak bir sonraki planlı sefer metni (yoksa null). */
-  nextScheduled: string | null;
+  /** İlk duraktan kalkacak bir sonraki planlı sefer (yoksa veya ayrıştırılamazsa null). */
+  nextScheduled: ScheduledDeparture | null;
+  /** EGO'nun günün tüm seferlerinin bittiğini ("Başka Servisi Yok") bildirdiği durum. */
+  isServiceEnded: boolean;
   /** Bu verinin sunucu tarafından EGO'dan çekildiği an (ISO-8601). */
   fetchedAt: string;
 }
