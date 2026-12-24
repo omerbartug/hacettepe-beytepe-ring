@@ -10,6 +10,7 @@ import {
   getRemainingScheduledMinutes,
   getRemainingSeconds,
   isArriving,
+  splitMinutesToDuration,
   toEtaMinutes,
 } from "@/lib/format";
 import type { RingBus, ScheduledDeparture } from "@/types/ring";
@@ -136,6 +137,8 @@ function ScheduledRow({ scheduled, receivedAtMs, nowMs }: ScheduledRowProps) {
     receivedAtMs,
     nowMs,
   );
+  const duration =
+    remainingMinutes !== null ? splitMinutesToDuration(remainingMinutes) : null;
 
   const hasRemainingMinutes = remainingMinutes !== null;
   const title = hasRemainingMinutes
@@ -180,8 +183,19 @@ function ScheduledRow({ scheduled, receivedAtMs, nowMs }: ScheduledRowProps) {
             </span>
           ) : (
             <p className="text-lg leading-tight font-extrabold text-brand-600">
-              {remainingMinutes}{" "}
-              <span className="text-xs font-bold text-brand-500">dk</span>
+              {duration !== null && duration.hours > 0 && (
+                <>
+                  {duration.hours}{" "}
+                  <span className="text-xs font-bold text-brand-500">sa</span>
+                  {duration.minutes > 0 ? " " : ""}
+                </>
+              )}
+              {duration !== null && duration.minutes > 0 && (
+                <>
+                  {duration.minutes}{" "}
+                  <span className="text-xs font-bold text-brand-500">dk</span>
+                </>
+              )}
             </p>
           )
         ) : (

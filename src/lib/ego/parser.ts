@@ -150,8 +150,11 @@ function parseOccupancy(
 /** Metindeki "16:30" gibi saat ifadesini yakalar (saat ve dakika ayrı gruplarda). */
 const CLOCK_TIME_PATTERN = /\b(\d{1,2}):(\d{2})\b/;
 
+/** Metindeki "2 sa" veya "2 saat" gibi saat süresi ifadesini yakalar. */
+const HOURS_PATTERN = /(\d+)\s*sa(?:at)?\b/i;
+
 /** Metindeki "3 dk" gibi dakika ifadesini yakalar. */
-const MINUTES_PATTERN = /(\d+)\s*dk/i;
+const MINUTES_PATTERN = /(\d+)\s*dk\b/i;
 
 /**
  * "Bugün İçin Son Hareket Saati\n01:25" satırındaki "son hareket" ifadesini yakalar.
@@ -197,8 +200,16 @@ function parseScheduledDeparture(text: string | null | undefined): ScheduledDepa
     }
   }
 
+  // "2 sa 26 dk", "2 sa" veya "3 dk" biçimlerini toplam dakikaya (örn. 146 dk) çevirir.
+  const hoursMatch = HOURS_PATTERN.exec(cleanText);
   const minutesMatch = MINUTES_PATTERN.exec(cleanText);
-  const minutesUntilDeparture = minutesMatch ? Number(minutesMatch[1]) : null;
+
+  let minutesUntilDeparture: number | null = null;
+  if (hoursMatch || minutesMatch) {
+    const hours = hoursMatch ? Number(hoursMatch[1]) : 0;
+    const minutes = minutesMatch ? Number(minutesMatch[1]) : 0;
+    minutesUntilDeparture = hours * 60 + minutes;
+  }
 
   if (departureTime === null && minutesUntilDeparture === null) {
     return null;

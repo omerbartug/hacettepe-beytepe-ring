@@ -46,6 +46,12 @@ export const POLL_INTERVAL_MS = CACHE_TTL_SECONDS * 1000;
 export const ARRIVING_THRESHOLD_SECONDS = 40;
 
 /**
+ * Kalan süre bu değerin (saniye) altına indiğinde (ve "Gelmek üzere" eşiğinin üstündeyken)
+ * ana kartta dakika + saniye canlı geri sayımı gösterilir (3 dk = 180 sn).
+ */
+export const SECONDS_COUNTDOWN_THRESHOLD_SECONDS = 180;
+
+/**
  * Yeni gelen EGO tahmini ekranda akan süreden bu değerden (saniye) daha az yukarıdaysa
  * geri sayım geri yükseltilmez; yalnızca fark bu eşiği aşarsa (gerçek gecikme) güncellenir.
  */

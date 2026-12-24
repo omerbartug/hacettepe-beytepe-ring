@@ -12,6 +12,9 @@ import {
   getRemainingScheduledMinutes,
   getRemainingSeconds,
   isArriving,
+  shouldShowSecondsCountdown,
+  splitMinutesToDuration,
+  splitSecondsToClock,
   toEtaMinutes,
 } from "@/lib/format";
 import type { RingBus, ScheduledDeparture } from "@/types/ring";
@@ -72,6 +75,10 @@ export function NextRingCard({
         receivedAtMs,
         nowMs,
       );
+      const duration =
+        remainingMinutes !== null
+          ? splitMinutesToDuration(remainingMinutes)
+          : null;
 
       return (
         <div className="rounded-card border border-dashed border-brand-200 bg-linear-to-br from-brand-50/80 via-white to-brand-50/30 p-5 shadow-card">
@@ -99,10 +106,26 @@ export function NextRingCard({
                   </p>
                 ) : (
                   <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
-                    <span className="text-5xl leading-none font-extrabold tracking-tight text-brand-600">
-                      {remainingMinutes}
-                    </span>
-                    <span className="text-xl font-bold text-brand-500">dk</span>
+                    {duration !== null && duration.hours > 0 && (
+                      <>
+                        <span className="text-5xl leading-none font-extrabold tracking-tight text-brand-600">
+                          {duration.hours}
+                        </span>
+                        <span className="mr-1.5 text-xl font-bold text-brand-500">
+                          sa
+                        </span>
+                      </>
+                    )}
+                    {duration !== null && duration.minutes > 0 && (
+                      <>
+                        <span className="text-5xl leading-none font-extrabold tracking-tight text-brand-600">
+                          {duration.minutes}
+                        </span>
+                        <span className="text-xl font-bold text-brand-500">
+                          dk
+                        </span>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -149,6 +172,12 @@ export function NextRingCard({
 
   const arrivingSoon =
     remainingSeconds !== null && isArriving(remainingSeconds);
+  const showSeconds =
+    remainingSeconds !== null && shouldShowSecondsCountdown(remainingSeconds);
+  const countdownClock =
+    showSeconds && remainingSeconds !== null
+      ? splitSecondsToClock(remainingSeconds)
+      : null;
   const etaMinutes =
     remainingSeconds !== null ? toEtaMinutes(remainingSeconds) : null;
 
@@ -193,6 +222,32 @@ export function NextRingCard({
             </div>
             <p className="mt-1 text-sm font-medium text-ink-soft">
               Ring durağa yanaşıyor
+            </p>
+          </div>
+        ) : countdownClock !== null ? (
+          <div>
+            <div className="flex items-baseline gap-1.5 tabular-nums">
+              {countdownClock.minutes > 0 && (
+                <>
+                  <span className="text-5xl leading-none font-extrabold tracking-tight text-brand-600">
+                    {countdownClock.minutes}
+                  </span>
+                  <span className="mr-1.5 text-xl font-bold text-brand-500">
+                    dk
+                  </span>
+                </>
+              )}
+              <span className="text-5xl leading-none font-extrabold tracking-tight text-brand-600">
+                {countdownClock.minutes > 0
+                  ? String(countdownClock.seconds).padStart(2, "0")
+                  : countdownClock.seconds}
+              </span>
+              <span className="text-xl font-bold text-brand-500">sn</span>
+            </div>
+            <p className="mt-1.5 h-5 text-sm font-medium text-ink-soft tabular-nums">
+              {arrivalClockText !== null
+                ? `~${arrivalClockText} civarı durakta`
+                : "\u00A0"}
             </p>
           </div>
         ) : etaMinutes !== null ? (

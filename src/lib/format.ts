@@ -8,6 +8,7 @@ import {
   ARRIVING_THRESHOLD_SECONDS,
   ETA_UPWARD_JITTER_SECONDS,
   LINE_STOP_LABELS,
+  SECONDS_COUNTDOWN_THRESHOLD_SECONDS,
 } from "@/lib/config";
 import type { TrafficLevel, VehicleType } from "@/types/ring";
 
@@ -151,6 +152,26 @@ export function isArriving(seconds: number): boolean {
   return seconds < ARRIVING_THRESHOLD_SECONDS;
 }
 
+/** Kalan süre 3 dakikanın altındaysa (ama henüz "Gelmek üzere" olmadıysa) saniyeli geri sayım açılır. */
+export function shouldShowSecondsCountdown(seconds: number): boolean {
+  return (
+    seconds >= ARRIVING_THRESHOLD_SECONDS &&
+    seconds < SECONDS_COUNTDOWN_THRESHOLD_SECONDS
+  );
+}
+
+/** Toplam saniyeyi dakika ve kalan saniye parçalarına böler (örn. 179 -> { minutes: 2, seconds: 59 }). */
+export function splitSecondsToClock(totalSeconds: number): {
+  minutes: number;
+  seconds: number;
+} {
+  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+  return {
+    minutes: Math.floor(safeSeconds / 60),
+    seconds: safeSeconds % 60,
+  };
+}
+
 /**
  * İlk duraktan planlı kalkışa kalan dakikadan, veri alındığından beri geçen tam dakikaları düşer.
  * Normal 10 sn'lik yoklamada `elapsedMinutes` 0 olduğu için EGO'nun değeri korunur;
@@ -171,6 +192,18 @@ export function getRemainingScheduledMinutes(
 
   const elapsedMinutes = Math.max(0, Math.floor((nowMs - receivedAtMs) / 60_000));
   return Math.max(0, minutesUntilDeparture - elapsedMinutes);
+}
+
+/** Toplam dakikayı saat ve kalan dakika parçalarına böler (örn. 146 -> { hours: 2, minutes: 26 }). */
+export function splitMinutesToDuration(totalMinutes: number): {
+  hours: number;
+  minutes: number;
+} {
+  const safeMinutes = Math.max(0, Math.floor(totalMinutes));
+  return {
+    hours: Math.floor(safeMinutes / 60),
+    minutes: safeMinutes % 60,
+  };
 }
 
 /** "Canlı • X sn önce" göstergesi için geçen süreyi kısa Türkçe metne çevirir. */
