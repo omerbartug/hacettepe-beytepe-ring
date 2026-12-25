@@ -4,48 +4,72 @@
 // `useRingData` ve `useNow` yalnızca burada çağrılır; alt bileşenler sadece prop alıp görüntüler.
 // Düzen: Üst sahne (Faz 4'te harita alanı) + alttan binen yuvarlak beyaz sheet (Martı / Uber düzeni).
 
+import { useRef } from "react";
+import { BottomSheet } from "@/components/BottomSheet";
+import { RingMap } from "@/components/map/RingMap";
 import { NextRingCard, NextRingCardSkeleton } from "@/components/NextRingCard";
 import { StopHeader } from "@/components/StopHeader";
 import { UpcomingList, UpcomingListSkeleton } from "@/components/UpcomingList";
 import { useNow } from "@/hooks/useNow";
 import { useRingData } from "@/hooks/useRingData";
+import { LINE_BOUNDS, STOP_COORDINATES, STOP_ID, STOP_NAME } from "@/lib/config";
 import { isDataStale } from "@/lib/format";
+import type { RingBus } from "@/types/ring";
+
+/** İlk yüklemede haritaya her render'da yeni boş dizi referansı geçmemek için sabit. */
+const EMPTY_BUSES: readonly RingBus[] = [];
 
 export function RingDashboard() {
-  const { data, receivedAtMs, error, isLoading, refresh } = useRingData();
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const { data, receivedAtMs, passedFirstSeenMap, error, isLoading, refresh } =
+    useRingData();
   const nowMs = useNow();
 
-  const nextRing = data?.incoming[0] ?? null;
-  const laterRings = data?.incoming.slice(1) ?? [];
+  const incomingBuses = data?.incoming ?? EMPTY_BUSES;
+  const passedBuses = data?.passed ?? EMPTY_BUSES;
+  const nextRing = incomingBuses[0] ?? null;
+  const laterRings = incomingBuses.slice(1);
   const nextScheduled = data?.nextScheduled ?? null;
   const isServiceEnded = data?.isServiceEnded ?? false;
   const isStale = isDataStale(receivedAtMs, nowMs);
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-surface sm:shadow-xl">
-      {/* Üst Sahne: Faz 3'te tatlı mavi başlık alanı; Faz 4'te harita bu kutunun içine yerleşecek */}
-      <div className="relative bg-linear-to-b from-brand-500 to-brand-600 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-10">
-        <StopHeader
-          lineNumber={data?.lineNumber ?? null}
-          stopName={data?.stopName ?? null}
-          stopId={data?.stopId ?? null}
+    <div
+      ref={hostRef}
+      className="relative mx-auto h-dvh w-full max-w-md overflow-hidden bg-white sm:shadow-xl"
+    >
+      {/* Arka Plan Tam Boy Harita: sheet aşağı çekildiğinde WebGL resize olmadan akıcı açılır */}
+      <div className="isolate absolute inset-0 h-full w-full">
+        <RingMap
+          stopCoordinates={STOP_COORDINATES}
+          stopName={data?.stopName ?? STOP_NAME}
+          stopId={data?.stopId ?? STOP_ID}
+          routeBounds={LINE_BOUNDS}
+          incoming={incomingBuses}
+          passed={passedBuses}
+          passedFirstSeenMap={passedFirstSeenMap}
           receivedAtMs={receivedAtMs}
           nowMs={nowMs}
-          hasError={error !== null}
+          isStale={isStale}
         />
       </div>
 
-      {/* Alt Sheet: Üst alana binen yuvarlak köşeli beyaz kart */}
-      <section
-        aria-label="Ring varış bilgileri"
-        className="relative z-10 -mt-5 flex flex-1 flex-col rounded-t-sheet bg-white px-5 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-sheet"
-      >
-        {/* Martı / Uber tarzı bottom-sheet tutamaç çizgisi */}
-        <div
-          aria-hidden="true"
-          className="mx-auto mb-5 h-1.5 w-10 rounded-full bg-zinc-200"
-        />
+      {/* Sağ üstte yüzen minimal durak başlığı: sol/orta üst haritayı açık bırakır */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-end px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <div className="pointer-events-auto max-w-[75%]">
+          <StopHeader
+            lineNumber={data?.lineNumber ?? null}
+            stopName={data?.stopName ?? null}
+            stopId={data?.stopId ?? null}
+            receivedAtMs={receivedAtMs}
+            nowMs={nowMs}
+            hasError={error !== null}
+          />
+        </div>
+      </div>
 
+      {/* Alt Sheet: haritayı genişletmek için tutamaçtan aşağı/yukarı kaydırılabilir beyaz kart */}
+      <BottomSheet hostRef={hostRef}>
         {isLoading ? (
           <div className="flex flex-col gap-5">
             <NextRingCardSkeleton />
@@ -107,7 +131,7 @@ export function RingDashboard() {
             )}
           </div>
         )}
-      </section>
+      </BottomSheet>
     </div>
   );
 }

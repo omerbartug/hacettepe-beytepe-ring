@@ -11,6 +11,7 @@ import {
   smoothEtaSeconds,
   toEtaMinutes,
 } from "@/lib/format";
+import { syncPassedFirstSeenMap } from "@/lib/map/buses";
 import type { RingApiError, RingResponse } from "@/types/ring";
 
 /**
@@ -27,6 +28,8 @@ export interface RingDataState {
   data: RingResponse | null;
   /** `data`'nın tarayıcıya ulaştığı an (ms, istemci saati). Geri sayım bu ana göre akar. */
   receivedAtMs: number | null;
+  /** Durağı geçmiş (`passed`) araçların ilk görülme anları (`busId -> ms`); 20 sn görünürlük için. */
+  passedFirstSeenMap: ReadonlyMap<string, number>;
   /** Son isteğin hata mesajı; son istek başarılıysa `null`. */
   error: string | null;
   /** Henüz hiç cevap (ne veri ne hata) gelmediyse `true` — iskelet (skeleton) göstermek için. */
@@ -103,9 +106,13 @@ function smoothIncomingResponse(
   };
 }
 
+const EMPTY_PASSED_MAP: ReadonlyMap<string, number> = new Map();
+
 export function useRingData(): RingDataState {
   const [data, setData] = useState<RingResponse | null>(null);
   const [receivedAtMs, setReceivedAtMs] = useState<number | null>(null);
+  const [passedFirstSeenMap, setPassedFirstSeenMap] =
+    useState<ReadonlyMap<string, number>>(EMPTY_PASSED_MAP);
   const [error, setError] = useState<string | null>(null);
 
   // Effect içindeki "hemen sorgula" fonksiyonunu dışarıya (`refresh`) açmak için köprü.
@@ -115,6 +122,7 @@ export function useRingData(): RingDataState {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | null = null;
     let lastSnapshot: DataSnapshot | null = null;
+    let lastPassedMap: ReadonlyMap<string, number> = EMPTY_PASSED_MAP;
 
     /** Varsa bekleyen zamanlayıcıyı ve yarım kalmış isteği iptal eder. */
     const cancelPending = () => {
@@ -148,10 +156,17 @@ export function useRingData(): RingDataState {
           const rawJson = (await response.json()) as RingResponse;
           const nowMs = Date.now();
           const smoothedData = smoothIncomingResponse(rawJson, lastSnapshot, nowMs);
+          lastPassedMap = syncPassedFirstSeenMap(
+            lastPassedMap,
+            smoothedData.incoming,
+            smoothedData.passed,
+            nowMs,
+          );
 
           lastSnapshot = { data: smoothedData, receivedAtMs: nowMs };
           setData(smoothedData);
           setReceivedAtMs(nowMs);
+          setPassedFirstSeenMap(lastPassedMap);
           setError(null);
         }
       } catch (caught) {
@@ -195,6 +210,7 @@ export function useRingData(): RingDataState {
   return {
     data,
     receivedAtMs,
+    passedFirstSeenMap,
     error,
     isLoading: data === null && error === null,
     refresh,

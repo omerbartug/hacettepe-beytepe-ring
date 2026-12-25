@@ -22,7 +22,7 @@ anında görebileceği **mobil öncelikli (mobile-first)** bir web uygulaması g
 - **Çalışma Ortamı:** Node.js 24 LTS (`package.json` → `engines: 24.x`, Vercel de aynı sürümü kullanır)
 - **Framework:** Next.js 16 (App Router, Turbopack, Cache Components açık) + TypeScript (strict)
 - **Stil:** Tailwind CSS v4
-- **Harita:** Leaflet (`leaflet` + `react-leaflet`) ve ücretsiz **CartoDB Voyager** harita altlığı (API anahtarı gerektirmez)
+- **Harita:** MapLibre GL JS (`maplibre-gl`) ve ücretsiz **OpenFreeMap** vektör harita altlığı (API anahtarı gerektirmez; Uber/Martı tarzı saf beyaz zemin + koyu gri yollar)
 - **Hedef Yayınlama Platformu:** Vercel (ücretsiz katman)
 
 ---
@@ -91,10 +91,10 @@ Veri doğrudan EGO Cepte mobil uygulamasının kullandığı JSON uç noktasınd
    - Henüz yola çıkmamış, ilk duraktan kalkacak bir sonraki sefer bilgisini (`sure`) verir.
    - Ham metin (örn. `"Sonraki Hareket Saati İlk Duraktan\n16:30 / 3 dk Sonra"`) parser içinde ayrıştırılır: kalkış saati (`16:30`) ve kalkışa kalan dakika (`3`) ayrı alanlara çıkarılır. Ham metin arayüze sızmaz.
 2. **`incoming` (Durağa Gelen Canlı Ringler):**
-   - `arac_no !== "-"` **VE** `durum !== "gecti"` **VE** `Number(saniye) < 999999` koşullarını sağlayan araçlardır.
+   - `arac_no !== "-"` **VE** `durum !== "gecti"` **VE** `durum !== "gidiyor"` **VE** `Number(saniye) < 999999` koşullarını sağlayan araçlardır.
    - `saniye` değerine göre **küçükten büyüğe** (durağa en yakın araç ilk sırada olacak şekilde) sıralanmalıdır.
-3. **`passed` (Durağı Geçmiş Ringler):**
-   - `durum === "gecti"` **VEYA** `saniye === "999999"` olan araçlardır.
+3. **`passed` (Durağı Geçmiş / Duraktan Ayrılmış Ringler):**
+   - `durum === "gecti"` **VEYA** `durum === "gidiyor"` (`sure: "Gidiyor"`, `saniye: "0"` — duraktan ayrılmış / garaja dönen araçlar) **VEYA** `saniye === "999999"` olan araçlardır.
 
 ---
 
@@ -163,6 +163,10 @@ src/
 ├── lib/
 │   ├── config.ts             ✅ Tüm sabitler + feature flag'ler (tek doğruluk kaynağı)
 │   ├── format.ts             ✅ Saf UI yardımcıları (Türkçe etiketler, renk tonları, süre metinleri)
+│   ├── map/                  ✅ Saf harita/hareket mantığı (React/Leaflet bağımsız)
+│   │   ├── routeData.ts      ✅ 130 doğrulanmış güzergah polyline'ı (Teknokent -> Beytepe Metro)
+│   │   ├── buses.ts          ✅ Görünür araçlar, rol hiyerarşisi ve 20 sn passed ömrü
+│   │   └── motion.ts         ✅ Saf geometri, en kısa açı dönüşü ve güzergah/düz-çizgi interpolasyonu
 │   └── ego/                  ✅ EGO'ya özgü her şey (sadece sunucu)
 │       ├── types.ts          ✅ Ham EGO tipleri (bu klasörün dışına çıkmaz)
 │       ├── client.ts         ✅ `https` isteği (SSL + timeout + User-Agent + runtime doğrulama)
@@ -173,14 +177,20 @@ src/
 │   ├── useRingData.ts        ✅ Polling + hata/yükleniyor durumu
 │   └── useNow.ts             ✅ Saniyelik saat (geri sayım + "X sn önce")
 └── components/               ✅ Sadece görüntüleme yapan bileşenler
-    ├── RingDashboard.tsx     ✅ Tek client girişi: hook + üst alan/sheet düzeni
+    ├── RingDashboard.tsx     ✅ Tek client girişi: hook + tam boy harita/sheet düzeni
+    ├── BottomSheet.tsx       ✅ İki duraklı, akıcı GPU sürüklenebilir alt kart çekmecesi
     ├── StopHeader.tsx        ✅ Hat rozeti + durak adı + canlılık
     ├── LiveIndicator.tsx     ✅ "Canlı • X sn önce"
     ├── NextRingCard.tsx      ✅ Büyük geri sayım kartı
     ├── TrafficBadge.tsx      ✅ Trafik + gecikme çipi
     ├── OccupancyBadge.tsx    ✅ İzole doluluk rozeti (feature flag)
     ├── UpcomingList.tsx      ✅ Sonraki 2 ring + planlı kalkış
-    └── map/                  ⏳ Faz 4 — Leaflet (ssr: false)
+    └── map/                  ✅ Faz 4 — MapLibre GL JS (ssr: false)
+        ├── RingMap.tsx       ✅ SSR koruma kapısı (next/dynamic, ssr: false)
+        ├── vectorStyle.ts    ✅ OpenFreeMap -> Uber/Martı beyaz+gri vektör stil dönüştürücü
+        ├── RingMapView.tsx   ✅ MapLibre sahnesi (130 çizgisi, 60 FPS RAF hareket, akıcı odakla)
+        ├── stopIcon.ts       ✅ Beytepe Metro (10620) sabit DOM durak pini
+        └── busIcon.ts        ✅ Yönü dönen özel SVG otobüs DOM fabrikası
 ```
 
 ### Veri Akışı
@@ -236,13 +246,13 @@ Proje aşamalı olarak aşağıdaki fazlar sırasıyla takip edilerek geliştiri
 - [x] 10 saniyede bir otomatik yenileme (polling) ve *"Canlı • X sn önce"* göstergesinin eklenmesi
 
 ### Faz 4 — Canlı Harita Entegrasyonu
-> Oluşturulacak dosyalar: `src/components/map/*` (Leaflet harita bileşeni + `ssr: false` ile yükleyen sarmalayıcı)
+> Oluşturulacak dosyalar: `src/lib/map/*` (güzergah verisi, görünürlük ve saf hareket motoru), `src/components/map/*` (MapLibre GL JS vektör sahnesi, Uber/Martı stil dönüştürücüsü, 60 FPS imperatif hareket + `ssr: false` sarmalayıcı)
 
-- [ ] `leaflet` ve `react-leaflet` kurulumunun yapılması, `next/dynamic` (`{ ssr: false }`) ile SSR çakışmasının önlenmesi
-- [ ] Ücretsiz CartoDB Voyager harita altlığının entegre edilmesi
-- [ ] Beytepe Metro durağı (`10620`) sabit konum pininin haritaya yerleştirilmesi
-- [ ] Halihazırda yolda olan **tüm** ringlerin (yaklaşan `incoming` + durağı geçmiş `passed`) canlı konumlarının ve `aci` değerine göre yönü dönen özel otobüs ikonlarının eklenmesi (durağı geçmiş ringler görsel olarak soluk gösterilir)
-- [ ] 10 saniyelik konum güncellemelerinde ikonun zıplamaması için akıcı hareket (interpolation) mantığının kurulması: ileri tahmin (extrapolation) yerine iki gerçek GPS noktası arasında yumuşak kaydırma; 130 ring güzergahı sabit olduğu için mümkünse sabit güzergah çizgisi (polyline) üzerinden yol kıvrımlarını takip ederek ilerletme
+- [x] `maplibre-gl` kurulumunun yapılması, `next/dynamic` (`{ ssr: false }`) ile SSR çakışmasının önlenmesi
+- [x] Ücretsiz OpenFreeMap vektör harita altlığının (API anahtarsız, Uber/Martı tarzı saf beyaz zemin + koyu gri yollar, gereksiz yazılar kapalı) entegre edilmesi
+- [x] Beytepe Metro durağı (`10620`) sabit konum pininin haritaya yerleştirilmesi
+- [x] Halihazırda yolda olan **tüm** ringlerin (yaklaşan `incoming` + durağı geçmiş `passed`) canlı konumlarının ve `aci` değerine göre yönü dönen özel otobüs ikonlarının eklenmesi (durağı geçmiş ringler 20 sn gri/soluk gösterilip kaybolur)
+- [x] 10 saniyelik konum güncellemelerinde ikonun zıplamaması için akıcı hareket (interpolation) mantığının kurulması: ileri tahmin (extrapolation) yerine iki gerçek GPS noktası arasında yumuşak kaydırma; 130 ring güzergahı sabit olduğu için sabit güzergah çizgisi (polyline) üzerinden yol kıvrımlarını takip ederek ilerletme (güzergah dışı durumlarda otomatik düz-çizgi yedeği ile)
 
 ### Faz 5 — Hata/Boş Durum Cilası ve Vercel Hazırlığı
 > Güncellenecek dosyalar: mevcut bileşenler, `src/app/favicon.ico` (özel ikon)

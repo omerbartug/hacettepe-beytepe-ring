@@ -19,12 +19,12 @@ export const metadata: Metadata = {
 
 // Mobil öncelikli görünüm: cihaz genişliğine otur, çentikli ekranlarda tam ekranı kullan.
 // Zoom kasıtlı olarak kapatılmadı (erişilebilirlik).
-// `themeColor`: Tarayıcının adres çubuğu üst alandaki marka mavisiyle aynı renge boyanır.
+// `themeColor`: Tarayıcının adres çubuğu üstteki açık renkli harita zeminiyle bütünleşir.
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#3b82f6",
+  themeColor: "#f4f6f9",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

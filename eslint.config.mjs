@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // maplibre-gl'nin postinstall ile kopyalanan 3. parti minified worker dosyası:
+    "public/maplibre-gl-worker.mjs",
   ]),
 ]);
 

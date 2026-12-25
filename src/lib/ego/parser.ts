@@ -321,11 +321,18 @@ export function parseEgoResponse(
       continue;
     }
 
-    // 2. Durağı geçmiş mi kontrolü: `durum === "gecti"` VEYA `saniye >= 999999`.
+    // 2. Durağı geçmiş veya duraktan ayrılmış mı kontrolü:
+    // - `durum === "gecti"` VEYA `saniye >= 999999`: araç durağı çoktan geçmiş.
+    // - `durum === "gidiyor"` (veya `sure === "Gidiyor"`): EGO, durağı terk edip uzaklaşan
+    //   veya garaja dönen araçları `saniye: "0"` ile `durum: "gidiyor"` olarak gönderiyor.
+    //   Bunları `incoming` saymak harita dışında bile hayalet "Gelmek üzere" ringi üretir.
     const status = parseNonEmptyString(row.durum)?.toLowerCase();
+    const sureText = parseNonEmptyString(row.sure)?.toLocaleLowerCase("tr-TR");
     const rawSeconds = parseFiniteNumber(row.saniye);
     const isPassed =
       status === "gecti" ||
+      status === "gidiyor" ||
+      sureText === "gidiyor" ||
       (rawSeconds !== null && rawSeconds >= PASSED_SENTINEL_SECONDS);
 
     if (isPassed) {

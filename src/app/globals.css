@@ -41,3 +41,47 @@
 @theme inline {
   --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
 }
+
+/*
+ * MapLibre GL JS harita uyumu:
+ * - Zemin saf beyaz; vektör stil yüklenirken göz yormayan temiz arka plan.
+ * - Kompakt attribution (ⓘ) ve sol alt "Hatta dön" butonu, sürüklenebilir BottomSheet'in
+ *   üst kenarıyla (`--sheet-visible-h`) birlikte akıcı kayar.
+ */
+.maplibregl-map {
+  background: #ffffff;
+  font-family: var(--font-sans);
+}
+
+.maplibregl-ctrl-bottom-right,
+.map-recenter-btn {
+  bottom: calc(var(--sheet-visible-h, 56dvh) + 12px);
+  transition:
+    bottom 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    transform 200ms ease;
+}
+
+[data-sheet-dragging="true"] .maplibregl-ctrl-bottom-right,
+[data-sheet-dragging="true"] .map-recenter-btn {
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.maplibregl-ctrl-bottom-right {
+  right: 0.5rem;
+}
+
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: rgb(255 255 255 / 0.88);
+  box-shadow: 0 2px 8px rgb(11 13 18 / 0.08);
+  backdrop-filter: blur(4px);
+}
+
+.maplibregl-ctrl-attrib-inner {
+  font-size: 10px;
+  color: #5b6472;
+}
+
+.maplibregl-ctrl-attrib-inner a {
+  color: #5b6472;
+}

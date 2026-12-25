@@ -214,17 +214,23 @@ export function NextRingCard({
       className={`rounded-card border p-5 ${
         isStale
           ? "border-zinc-200 bg-surface/80"
-          : "border-brand-100 bg-linear-to-br from-brand-50/90 via-white to-brand-50/40 shadow-card"
+          : "border-brand-200/90 bg-linear-to-br from-brand-100/80 via-brand-50/90 to-white shadow-card ring-1 ring-brand-500/10"
       }`}
     >
-      {/* Üst satır: Kart başlığı + sağda sade araç kapı numarası */}
+      {/* Üst satır: Haritadaki 1. sıradaki mavi ring ile birebir eşleşen nokta + araç kapı numarası */}
       <div className="flex items-center justify-between gap-2">
         <span
-          className={`text-xs font-bold tracking-wider uppercase ${
-            isStale ? "text-ink-soft" : "text-brand-600"
+          className={`inline-flex items-center gap-1.5 text-xs font-bold tracking-wider uppercase ${
+            isStale ? "text-ink-soft" : "text-brand-700"
           }`}
         >
-          Sıradaki Ring
+          {!isStale && (
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 rounded-full bg-brand-600 ring-2 ring-brand-200"
+            />
+          )}
+          <span>Sıradaki Ring</span>
         </span>
         <span className="text-xs font-medium text-ink-soft tabular-nums">
           Araç {bus.busId}
