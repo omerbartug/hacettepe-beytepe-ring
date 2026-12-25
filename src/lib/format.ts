@@ -9,6 +9,7 @@ import {
   ETA_UPWARD_JITTER_SECONDS,
   LINE_STOP_LABELS,
   SECONDS_COUNTDOWN_THRESHOLD_SECONDS,
+  STALE_AFTER_SECONDS,
 } from "@/lib/config";
 import type { TrafficLevel, VehicleType } from "@/types/ring";
 
@@ -105,6 +106,30 @@ export function formatBusLocation(
 }
 
 /**
+ * İki zaman damgası arasında geçen tam saniyeyi döner (asla negatif olmaz).
+ * Yeni veri geldiğinde `useNow` tick'i birkaç ms geride kalabileceği için `Math.max(0, ...)`
+ * ile alt sınır konur; böylece geri sayım 1 sn yukarı sıçramaz.
+ */
+export function getElapsedSeconds(fromMs: number, toMs: number): number {
+  return Math.max(0, Math.floor((toMs - fromMs) / 1000));
+}
+
+/**
+ * Son başarılı verinin üstünden `STALE_AFTER_SECONDS` (30 sn) geçtiyse `true` döner.
+ * Canlılık göstergesi ve geri sayım dondurma mantığı aynı eşiği kullanır.
+ */
+export function isDataStale(
+  receivedAtMs: number | null,
+  nowMs: number | null,
+): boolean {
+  if (receivedAtMs === null || nowMs === null) {
+    return false;
+  }
+
+  return getElapsedSeconds(receivedAtMs, nowMs) > STALE_AFTER_SECONDS;
+}
+
+/**
  * API'nin verdiği `etaSeconds` değerinden, verinin tarayıcıya ulaştığı andan bu yana geçen
  * süreyi düşerek "şu an" kalan saniyeyi hesaplar. Böylece veri 10 sn'de bir gelse de
  * ekrandaki geri sayım her saniye akar.
@@ -116,7 +141,7 @@ export function getRemainingSeconds(
   receivedAtMs: number,
   nowMs: number,
 ): number {
-  const elapsedSeconds = Math.floor((nowMs - receivedAtMs) / 1000);
+  const elapsedSeconds = getElapsedSeconds(receivedAtMs, nowMs);
   return Math.max(0, etaSeconds - elapsedSeconds);
 }
 

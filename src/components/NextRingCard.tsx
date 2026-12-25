@@ -30,6 +30,8 @@ export interface NextRingCardProps {
   receivedAtMs: number | null;
   /** Saniyelik güncellenen şu anki zaman (ms). İlk render'da `null`. */
   nowMs: number | null;
+  /** Veri bayatladıysa (`> STALE_AFTER_SECONDS`) geri sayım dondurulur ve sahte "Gelmek üzere" engellenir. */
+  isStale?: boolean;
 }
 
 /** İlk veri yüklenirken sayfa yüksekliğinin zıplamaması için aynı boyutta iskelet kart. */
@@ -56,6 +58,7 @@ export function NextRingCard({
   isServiceEnded = false,
   receivedAtMs,
   nowMs,
+  isStale = false,
 }: NextRingCardProps) {
   // 1. Yolda aktif bir ring yoksa: gün sonu mesajını, planlı kalkışı veya genel boş durumu göster.
   if (bus === null) {
@@ -70,11 +73,13 @@ export function NextRingCard({
     }
 
     if (nextScheduled !== null) {
-      const remainingMinutes = getRemainingScheduledMinutes(
-        nextScheduled.minutesUntilDeparture,
-        receivedAtMs,
-        nowMs,
-      );
+      const remainingMinutes = isStale
+        ? null
+        : getRemainingScheduledMinutes(
+            nextScheduled.minutesUntilDeparture,
+            receivedAtMs,
+            nowMs,
+          );
       const duration =
         remainingMinutes !== null
           ? splitMinutesToDuration(remainingMinutes)
@@ -129,13 +134,22 @@ export function NextRingCard({
                   </div>
                 )}
               </div>
-            ) : (
+            ) : nextScheduled.departureTime !== null ? (
               <div>
                 <p className="text-sm font-semibold text-ink-soft">
                   İlk duraktan planlı kalkış
                 </p>
                 <p className="mt-1 text-5xl leading-none font-extrabold tracking-tight text-brand-600 tabular-nums">
                   {nextScheduled.departureTime}
+                </p>
+              </div>
+            ) : (
+              <div>
+                <p className="text-2xl leading-tight font-extrabold tracking-tight text-ink-soft">
+                  Süre güncel değil
+                </p>
+                <p className="mt-1 text-sm font-medium text-ink-soft">
+                  Bağlantı yenilendiğinde canlı geri sayım devam edecek
                 </p>
               </div>
             )}
@@ -196,10 +210,20 @@ export function NextRingCard({
     bus.traffic !== null || (FEATURES.showOccupancy && bus.occupancy !== null);
 
   return (
-    <div className="rounded-card border border-brand-100 bg-linear-to-br from-brand-50/90 via-white to-brand-50/40 p-5 shadow-card">
+    <div
+      className={`rounded-card border p-5 ${
+        isStale
+          ? "border-zinc-200 bg-surface/80"
+          : "border-brand-100 bg-linear-to-br from-brand-50/90 via-white to-brand-50/40 shadow-card"
+      }`}
+    >
       {/* Üst satır: Kart başlığı + sağda sade araç kapı numarası */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold tracking-wider text-brand-600 uppercase">
+        <span
+          className={`text-xs font-bold tracking-wider uppercase ${
+            isStale ? "text-ink-soft" : "text-brand-600"
+          }`}
+        >
           Sıradaki Ring
         </span>
         <span className="text-xs font-medium text-ink-soft tabular-nums">
@@ -209,7 +233,16 @@ export function NextRingCard({
 
       {/* Ana geri sayım alanı: 1 saniyelik bakışta okunacak dev süre veya "Gelmek üzere" */}
       <div className="mt-2">
-        {arrivingSoon ? (
+        {isStale ? (
+          <div>
+            <p className="text-2xl leading-tight font-extrabold tracking-tight text-ink-soft">
+              Süre güncel değil
+            </p>
+            <p className="mt-1 text-sm font-medium text-ink-soft">
+              Bağlantı yenilendiğinde canlı geri sayım devam edecek
+            </p>
+          </div>
+        ) : arrivingSoon ? (
           <div>
             <div className="inline-flex items-center gap-2">
               <span aria-hidden="true" className="relative flex h-3 w-3">

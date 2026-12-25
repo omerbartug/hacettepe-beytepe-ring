@@ -1,8 +1,11 @@
 // Veri akışının canlılığını ve son güncellemeden bu yana geçen süreyi gösteren durum satırı.
 // Kendi içinde saat tutmaz veya `Date.now()` çağırmaz; zamanı üst bileşenden prop olarak alır.
 
-import { STALE_AFTER_SECONDS } from "@/lib/config";
-import { formatSecondsAgo } from "@/lib/format";
+import {
+  formatSecondsAgo,
+  getElapsedSeconds,
+  isDataStale,
+} from "@/lib/format";
 
 export interface LiveIndicatorProps {
   /** Son başarılı verinin tarayıcıya ulaştığı an (ms). Henüz veri gelmediyse `null`. */
@@ -51,9 +54,9 @@ export function LiveIndicator({
   }
 
   // 3. Normal akış: geçen saniyeyi hesapla ve verinin bayatlayıp bayatlamadığını kontrol et.
-  const elapsedSeconds = Math.max(0, Math.floor((nowMs - receivedAtMs) / 1000));
+  const elapsedSeconds = getElapsedSeconds(receivedAtMs, nowMs);
   const agoText = formatSecondsAgo(elapsedSeconds);
-  const isWeakConnection = hasError || elapsedSeconds > STALE_AFTER_SECONDS;
+  const isWeakConnection = hasError || isDataStale(receivedAtMs, nowMs);
 
   if (isWeakConnection) {
     return (

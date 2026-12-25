@@ -29,6 +29,8 @@ export interface UpcomingListProps {
   receivedAtMs: number | null;
   /** Saniyelik güncellenen şu anki zaman (ms). */
   nowMs: number | null;
+  /** Veri bayatladıysa (`> STALE_AFTER_SECONDS`) canlı geri sayım yerine bayat durum gösterilir. */
+  isStale?: boolean;
 }
 
 /** İlk açılış yüklemesinde alt liste için sade iskelet. */
@@ -48,12 +50,14 @@ interface LiveBusRowProps {
   bus: RingBus;
   receivedAtMs: number | null;
   nowMs: number | null;
+  isStale: boolean;
 }
 
 /** Halihazırda yolda olan 2. veya 3. ring satırı. */
-function LiveBusRow({ bus, receivedAtMs, nowMs }: LiveBusRowProps) {
-  const remainingSeconds =
-    bus.etaSeconds !== null && receivedAtMs !== null && nowMs !== null
+function LiveBusRow({ bus, receivedAtMs, nowMs, isStale }: LiveBusRowProps) {
+  const remainingSeconds = isStale
+    ? null
+    : bus.etaSeconds !== null && receivedAtMs !== null && nowMs !== null
       ? getRemainingSeconds(bus.etaSeconds, receivedAtMs, nowMs)
       : bus.etaSeconds;
 
@@ -128,15 +132,23 @@ interface ScheduledRowProps {
   scheduled: ScheduledDeparture;
   receivedAtMs: number | null;
   nowMs: number | null;
+  isStale: boolean;
 }
 
 /** Henüz yola çıkmamış, ilk duraktan kalkacak planlı ring satırı. */
-function ScheduledRow({ scheduled, receivedAtMs, nowMs }: ScheduledRowProps) {
-  const remainingMinutes = getRemainingScheduledMinutes(
-    scheduled.minutesUntilDeparture,
-    receivedAtMs,
-    nowMs,
-  );
+function ScheduledRow({
+  scheduled,
+  receivedAtMs,
+  nowMs,
+  isStale,
+}: ScheduledRowProps) {
+  const remainingMinutes = isStale
+    ? null
+    : getRemainingScheduledMinutes(
+        scheduled.minutesUntilDeparture,
+        receivedAtMs,
+        nowMs,
+      );
   const duration =
     remainingMinutes !== null ? splitMinutesToDuration(remainingMinutes) : null;
 
@@ -200,7 +212,7 @@ function ScheduledRow({ scheduled, receivedAtMs, nowMs }: ScheduledRowProps) {
           )
         ) : (
           <p className="text-lg leading-tight font-extrabold text-brand-600">
-            {scheduled.departureTime}
+            {scheduled.departureTime ?? "—"}
           </p>
         )}
       </div>
@@ -214,6 +226,7 @@ export function UpcomingList({
   isServiceEnded = false,
   receivedAtMs,
   nowMs,
+  isStale = false,
 }: UpcomingListProps) {
   const upcomingBuses = buses.slice(0, MAX_UPCOMING_SLOTS);
   const hasOpenSlot = upcomingBuses.length < MAX_UPCOMING_SLOTS;
@@ -243,6 +256,7 @@ export function UpcomingList({
             bus={bus}
             receivedAtMs={receivedAtMs}
             nowMs={nowMs}
+            isStale={isStale}
           />
         ))}
 
@@ -251,6 +265,7 @@ export function UpcomingList({
             scheduled={nextScheduled}
             receivedAtMs={receivedAtMs}
             nowMs={nowMs}
+            isStale={isStale}
           />
         )}
 

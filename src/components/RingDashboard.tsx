@@ -9,6 +9,7 @@ import { StopHeader } from "@/components/StopHeader";
 import { UpcomingList, UpcomingListSkeleton } from "@/components/UpcomingList";
 import { useNow } from "@/hooks/useNow";
 import { useRingData } from "@/hooks/useRingData";
+import { isDataStale } from "@/lib/format";
 
 export function RingDashboard() {
   const { data, receivedAtMs, error, isLoading, refresh } = useRingData();
@@ -18,6 +19,7 @@ export function RingDashboard() {
   const laterRings = data?.incoming.slice(1) ?? [];
   const nextScheduled = data?.nextScheduled ?? null;
   const isServiceEnded = data?.isServiceEnded ?? false;
+  const isStale = isDataStale(receivedAtMs, nowMs);
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-surface sm:shadow-xl">
@@ -62,6 +64,26 @@ export function RingDashboard() {
           </div>
         ) : (
           <div className="flex flex-col gap-5">
+            {/* Veri varken bağlantı koparsa veya bayatlarsa kullanıcıya net uyarı + anında yenileme sun */}
+            {(error !== null || isStale) && (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/90 px-4 py-3 text-xs text-amber-900"
+              >
+                <p className="leading-snug font-medium">
+                  {error ??
+                    "Canlı veri gecikti. Ekrandaki süreler güncel olmayabilir."}
+                </p>
+                <button
+                  type="button"
+                  onClick={refresh}
+                  className="shrink-0 rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white transition active:bg-amber-700"
+                >
+                  Yenile
+                </button>
+              </div>
+            )}
+
             {/* Yolda hiç araç yoksa gün sonu mesajı veya `nextScheduled` doğrudan ana kartta gösterilir */}
             <NextRingCard
               bus={nextRing}
@@ -69,6 +91,7 @@ export function RingDashboard() {
               isServiceEnded={isServiceEnded}
               receivedAtMs={receivedAtMs}
               nowMs={nowMs}
+              isStale={isStale}
             />
 
             {/* Yolda en az 1 araç varsa, 2. ve 3. sıralar (veya eksik sırada `nextScheduled` / gün sonu) burada listelenir */}
@@ -79,6 +102,7 @@ export function RingDashboard() {
                 isServiceEnded={isServiceEnded}
                 receivedAtMs={receivedAtMs}
                 nowMs={nowMs}
+                isStale={isStale}
               />
             )}
           </div>
