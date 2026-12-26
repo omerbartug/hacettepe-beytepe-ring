@@ -321,18 +321,31 @@ export function parseEgoResponse(
       continue;
     }
 
-    // 2. Durağı geçmiş veya duraktan ayrılmış mı kontrolü:
-    // - `durum === "gecti"` VEYA `saniye >= 999999`: araç durağı çoktan geçmiş.
-    // - `durum === "gidiyor"` (veya `sure === "Gidiyor"`): EGO, durağı terk edip uzaklaşan
-    //   veya garaja dönen araçları `saniye: "0"` ile `durum: "gidiyor"` olarak gönderiyor.
-    //   Bunları `incoming` saymak harita dışında bile hayalet "Gelmek üzere" ringi üretir.
+    // 2. Hedef durağa ulaşmış / geçmiş mi kontrolü:
+    // - `durak_sira_no >= secili_durak_sira_no` (örn. 8/8 "Metroda"): EGO'nun "gecti" bilgisi
+    //   10-15 sn gecikmeli geliyor veya araç metro bekleme cebinde mola verirken uzun süre
+    //   `durum: "geldi", saniye: "0"` olarak takılı kalıp diğer ringleri kapatabiliyor.
+    //   Saha gözlemine göre `8/8` bilgisi doğru geldiği için seçili durağa ulaştığı anda
+    //   `passed` yapılır (haritada 20 sn gri/soluk görünüp kendiliğinden kaybolur).
+    // - Yedek (defensive) kontroller: `durak_sira_no` gelmezse `gecti` / `gidiyor` / `geldi`
+    //   veya `saniye >= 999999` kayıtları da `passed` sayılır.
     const status = parseNonEmptyString(row.durum)?.toLowerCase();
     const sureText = parseNonEmptyString(row.sure)?.toLocaleLowerCase("tr-TR");
     const rawSeconds = parseFiniteNumber(row.saniye);
+    const rawCurrentStopOrder = parseFiniteNumber(row.durak_sira_no);
+    const rawSelectedStopOrder = parseFiniteNumber(row.secili_durak_sira_no);
+    const hasReachedSelectedStop =
+      rawCurrentStopOrder !== null &&
+      rawSelectedStopOrder !== null &&
+      rawCurrentStopOrder >= rawSelectedStopOrder;
+
     const isPassed =
+      hasReachedSelectedStop ||
       status === "gecti" ||
       status === "gidiyor" ||
+      status === "geldi" ||
       sureText === "gidiyor" ||
+      sureText === "geldi" ||
       (rawSeconds !== null && rawSeconds >= PASSED_SENTINEL_SECONDS);
 
     if (isPassed) {

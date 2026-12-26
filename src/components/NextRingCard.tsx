@@ -6,9 +6,9 @@ import { OccupancyBadge } from "@/components/OccupancyBadge";
 import { TrafficBadge } from "@/components/TrafficBadge";
 import { FEATURES } from "@/lib/config";
 import {
-  formatBusLocation,
   formatClockTime,
   formatVehicleType,
+  getBusLocationInfo,
   getRemainingScheduledMinutes,
   getRemainingSeconds,
   isArriving,
@@ -202,10 +202,9 @@ export function NextRingCard({
       : null;
 
   const vehicleLabel = formatVehicleType(bus.vehicleType);
-  const locationLabel = formatBusLocation(bus.currentStopOrder, bus.stopsAway);
+  const locationInfo = getBusLocationInfo(bus.currentStopOrder, bus.stopsAway);
 
-  const hasMetaChips =
-    vehicleLabel !== null || locationLabel !== null || bus.isAccessible;
+  const hasMetaChips = vehicleLabel !== null;
   const hasStatusBadges =
     bus.traffic !== null || (FEATURES.showOccupancy && bus.occupancy !== null);
 
@@ -249,18 +248,13 @@ export function NextRingCard({
             </p>
           </div>
         ) : arrivingSoon ? (
-          <div>
-            <div className="inline-flex items-center gap-2">
-              <span aria-hidden="true" className="relative flex h-3 w-3">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand-400 opacity-75" />
-                <span className="relative inline-flex h-3 w-3 rounded-full bg-brand-500" />
-              </span>
-              <p className="text-3xl leading-tight font-extrabold tracking-tight text-brand-600">
-                Gelmek üzere
-              </p>
-            </div>
-            <p className="mt-1 text-sm font-medium text-ink-soft">
-              Ring durağa yanaşıyor
+          <div className="inline-flex items-center gap-2">
+            <span aria-hidden="true" className="relative flex h-3 w-3">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand-400 opacity-75" />
+              <span className="relative inline-flex h-3 w-3 rounded-full bg-brand-500" />
+            </span>
+            <p className="text-3xl leading-tight font-extrabold tracking-tight text-brand-600">
+              Gelmek üzere
             </p>
           </div>
         ) : countdownClock !== null ? (
@@ -310,9 +304,39 @@ export function NextRingCard({
         )}
       </div>
 
-      {/* Araç boyutu (Büyük/Küçük), bulunduğu kampüs durağı ve engelli erişimi çipleri */}
+      {/* Konum bloğu: gerçek duraklarda üstünde "Son geçilen durak" yazar; "Metroya doğru yolda" iken yazmaz */}
+      {locationInfo !== null && (
+        <div className="mt-3.5 inline-flex flex-col rounded-xl bg-white/95 px-3 py-2 ring-1 ring-brand-200/75">
+          {locationInfo.isLastPassedStop && (
+            <span className="text-[10px] leading-none font-semibold tracking-wide text-ink-soft uppercase">
+              Son geçilen durak
+            </span>
+          )}
+          <span
+            className={`inline-flex items-center gap-1.5 text-xs font-bold text-ink ${
+              locationInfo.isLastPassedStop ? "mt-1" : ""
+            }`}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              className="h-3.5 w-3.5 shrink-0 text-brand-500"
+            >
+              <path
+                fillRule="evenodd"
+                d="M9.69 18.933l.003.001C9.89 19.02 10 19 10 19s.11.02.308-.066l.002-.001.006-.003.018-.008a5.741 5.741 0 0 0 .281-.14c.186-.096.446-.24.757-.433.62-.384 1.445-.966 2.274-1.765C15.302 14.988 17 12.493 17 9A7 7 0 1 0 3 9c0 3.492 1.698 5.988 3.355 7.584a13.731 13.731 0 0 0 2.273 1.765 11.842 11.842 0 0 0 .976.544l.062.029.018.008.006.003ZM10 11.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5Z"
+                clipRule="evenodd"
+              />
+            </svg>
+            <span>{locationInfo.label}</span>
+          </span>
+        </div>
+      )}
+
+      {/* Araç boyutu (Büyük/Küçük) çipi */}
       {hasMetaChips && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           {vehicleLabel !== null && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-ink ring-1 ring-brand-200/80">
               <svg
@@ -324,35 +348,6 @@ export function NextRingCard({
                 <path d="M4 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-1 1.732V16a1 1 0 1 1-2 0v-1H7v1a1 1 0 1 1-2 0v-1.268A2 2 0 0 1 4 13V4Zm2 1v4h8V5H6Zm.5 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm7 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
               </svg>
               <span>{vehicleLabel}</span>
-            </span>
-          )}
-
-          {locationLabel !== null && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-ink ring-1 ring-zinc-200/90">
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 20 20"
-                fill="currentColor"
-                className="h-3.5 w-3.5 text-brand-500"
-              >
-                <path
-                  fillRule="evenodd"
-                  d="M9.69 18.933l.003.001C9.89 19.02 10 19 10 19s.11.02.308-.066l.002-.001.006-.003.018-.008a5.741 5.741 0 0 0 .281-.14c.186-.096.446-.24.757-.433.62-.384 1.445-.966 2.274-1.765C15.302 14.988 17 12.493 17 9A7 7 0 1 0 3 9c0 3.492 1.698 5.988 3.355 7.584a13.731 13.731 0 0 0 2.273 1.765 11.842 11.842 0 0 0 .976.544l.062.029.018.008.006.003ZM10 11.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5Z"
-                  clipRule="evenodd"
-                />
-              </svg>
-              <span>{locationLabel}</span>
-            </span>
-          )}
-
-          {bus.isAccessible && (
-            <span
-              title="Engelli erişimine uygun"
-              aria-label="Engelli erişimine uygun"
-              className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-medium text-ink-soft ring-1 ring-zinc-200/90"
-            >
-              <span aria-hidden="true">♿</span>
-              <span>Engelli uygun</span>
             </span>
           )}
         </div>

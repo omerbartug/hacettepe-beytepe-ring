@@ -70,19 +70,25 @@ export const MAP_STYLE = {
 
 /**
  * 130 hattındaki durak sıra numaralarının (`durak_sira_no`) öğrencilerin günlük dildeki karşılıkları.
- * EGO'nun resmi durak adları kampüs içi kullanımdan farklı olduğu ve "X durak uzakta" bilgisi
- * yeterince anlamlı olmadığı için kartlarda doğrudan aracın bulunduğu bu konum gösterilir.
+ * - `isStop: true`: Gerçek kampüs durağı (kartlarda üstünde "Son geçilen durak" etiketi gösterilir).
+ * - `isStop: false`: Durak adı değil yol/varış durumu (örn. "Metroya doğru yolda" — üstünde
+ *   "Son geçilen durak" yazmaz).
  * İleride dönüş durakları (9+) eklenecekse yalnızca bu tabloya yeni satır eklenir.
  */
-export const LINE_STOP_LABELS: Readonly<Record<number, string>> = {
-  1: "Teknokent",
-  2: "Hukuk Fakültesi",
-  3: "Gün Hastanesi",
-  4: "ATM / Main Durak",
-  5: "Emine Şerife",
-  6: "Nizamiye",
-  7: "Metroya doğru yolda",
-  8: "Metroda",
+export interface LineStopInfo {
+  label: string;
+  isStop: boolean;
+}
+
+export const LINE_STOP_LABELS: Readonly<Record<number, LineStopInfo>> = {
+  1: { label: "Teknokent", isStop: true },
+  2: { label: "Hukuk Fakültesi", isStop: true },
+  3: { label: "Gün Hastanesi", isStop: true },
+  4: { label: "ATM / Main Durak", isStop: true },
+  5: { label: "Emine Şerife", isStop: true },
+  6: { label: "Nizamiye", isStop: true },
+  7: { label: "Metroya doğru yolda", isStop: false },
+  8: { label: "Metroda", isStop: false },
 };
 
 /**

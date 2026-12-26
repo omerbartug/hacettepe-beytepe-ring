@@ -4,9 +4,9 @@
 // "İlk duraktan kalkmasına: X dk" satırıyla doldurur.
 
 import {
-  formatBusLocation,
   formatClockTime,
   formatVehicleType,
+  getBusLocationInfo,
   getRemainingScheduledMinutes,
   getRemainingSeconds,
   isArriving,
@@ -71,14 +71,12 @@ function LiveBusRow({ bus, receivedAtMs, nowMs, isStale }: LiveBusRowProps) {
       ? formatClockTime(nowMs + remainingSeconds * 1000)
       : null;
 
-  const locationLabel = formatBusLocation(bus.currentStopOrder, bus.stopsAway);
+  const locationInfo = getBusLocationInfo(bus.currentStopOrder, bus.stopsAway);
   const vehicleLabel = formatVehicleType(bus.vehicleType);
 
-  const subtitleParts = [
-    vehicleLabel,
-    `Araç ${bus.busId}`,
-    bus.isAccessible ? "♿" : null,
-  ].filter((part): part is string => part !== null);
+  const subtitleParts = [vehicleLabel, `Araç ${bus.busId}`].filter(
+    (part): part is string => part !== null,
+  );
 
   return (
     <li className="flex items-center gap-3 rounded-2xl border border-zinc-100 bg-surface/70 px-4 py-3.5">
@@ -92,10 +90,19 @@ function LiveBusRow({ bus, receivedAtMs, nowMs, isStale }: LiveBusRowProps) {
         </svg>
       </div>
 
-      {/* Orta: Bulunduğu kampüs durağı + araç boyutu/kapı no */}
+      {/* Orta: Son geçilen kampüs durağı (veya "Metroya doğru yolda") + araç boyutu/kapı no */}
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-bold text-ink">
-          {locationLabel ?? `Araç ${bus.busId}`}
+        {locationInfo?.isLastPassedStop && (
+          <p className="text-[10px] leading-none font-semibold tracking-wide text-ink-soft uppercase">
+            Son geçilen durak
+          </p>
+        )}
+        <p
+          className={`truncate text-sm font-bold text-ink ${
+            locationInfo?.isLastPassedStop ? "mt-0.5" : ""
+          }`}
+        >
+          {locationInfo?.label ?? `Araç ${bus.busId}`}
         </p>
         <p className="mt-0.5 truncate text-xs font-medium text-ink-soft">
           {subtitleParts.join(" • ")}

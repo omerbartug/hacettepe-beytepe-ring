@@ -91,10 +91,10 @@ Veri doğrudan EGO Cepte mobil uygulamasının kullandığı JSON uç noktasınd
    - Henüz yola çıkmamış, ilk duraktan kalkacak bir sonraki sefer bilgisini (`sure`) verir.
    - Ham metin (örn. `"Sonraki Hareket Saati İlk Duraktan\n16:30 / 3 dk Sonra"`) parser içinde ayrıştırılır: kalkış saati (`16:30`) ve kalkışa kalan dakika (`3`) ayrı alanlara çıkarılır. Ham metin arayüze sızmaz.
 2. **`incoming` (Durağa Gelen Canlı Ringler):**
-   - `arac_no !== "-"` **VE** `durum !== "gecti"` **VE** `durum !== "gidiyor"` **VE** `Number(saniye) < 999999` koşullarını sağlayan araçlardır.
+   - `arac_no !== "-"` **VE** henüz seçili durağa ulaşmamış (`durak_sira_no < secili_durak_sira_no`) **VE** `durum` değeri `gecti` / `gidiyor` / `geldi` olmayan **VE** `Number(saniye) < 999999` koşullarını sağlayan araçlardır.
    - `saniye` değerine göre **küçükten büyüğe** (durağa en yakın araç ilk sırada olacak şekilde) sıralanmalıdır.
-3. **`passed` (Durağı Geçmiş / Duraktan Ayrılmış Ringler):**
-   - `durum === "gecti"` **VEYA** `durum === "gidiyor"` (`sure: "Gidiyor"`, `saniye: "0"` — duraktan ayrılmış / garaja dönen araçlar) **VEYA** `saniye === "999999"` olan araçlardır.
+3. **`passed` (Durağa Ulaşmış / Geçmiş Ringler):**
+   - `durak_sira_no >= secili_durak_sira_no` (örn. `8/8` "Metroda" — EGO'nun `gecti` bilgisi 10–15 sn geç geldiği ve metro bekleme cebinde mola veren araçlar `durum: "geldi"` olarak uzun süre takılı kaldığı için doğrudan `passed` alınır; haritada 20 sn gri/soluk gösterilip kaybolur) **VEYA** `durum` değeri `gecti` / `gidiyor` / `geldi` **VEYA** `saniye === "999999"` olan araçlardır.
 
 ---
 

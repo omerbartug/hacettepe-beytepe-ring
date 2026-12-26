@@ -86,23 +86,43 @@ export function formatStopsAway(stopsAway: number | null): string | null {
   return `${stopsAway} durak uzakta`;
 }
 
+/** Kartlarda araç konumunu ve üstünde "Son geçilen durak" yazılıp yazılmayacağını taşır. */
+export interface BusLocationInfo {
+  label: string;
+  /** Gerçek bir durak adıysa `true` ("Son geçilen durak" başlığı gösterilir); yol durumundaysa `false`. */
+  isLastPassedStop: boolean;
+}
+
 /**
- * Aracın şu an güzergahta nerede olduğunu öğrenci diliyle döner (örn. "Nizamiye", "ATM / Main Durak").
- * `LINE_STOP_LABELS` içinde tanımlı olmayan bir durak sırası gelirse (örn. ileride farklı duraklar)
- * yedek olarak kalan durak sayısına (`formatStopsAway`) düşer.
+ * Aracın konum bilgisini ve bunun gerçek bir "son geçilen durak" olup olmadığını döner.
+ * Örn. `6` ("Nizamiye") -> `isLastPassedStop: true`; `7` ("Metroya doğru yolda") -> `isLastPassedStop: false`.
+ */
+export function getBusLocationInfo(
+  currentStopOrder: number | null,
+  stopsAway: number | null = null,
+): BusLocationInfo | null {
+  if (currentStopOrder !== null) {
+    const entry = LINE_STOP_LABELS[currentStopOrder];
+    if (entry) {
+      return {
+        label: entry.label,
+        isLastPassedStop: entry.isStop,
+      };
+    }
+  }
+
+  const fallback = formatStopsAway(stopsAway);
+  return fallback !== null ? { label: fallback, isLastPassedStop: false } : null;
+}
+
+/**
+ * Aracın şu an güzergahta nerede olduğunu yalnızca metin olarak döner (harita tooltip'i vb. için).
  */
 export function formatBusLocation(
   currentStopOrder: number | null,
   stopsAway: number | null = null,
 ): string | null {
-  if (currentStopOrder !== null) {
-    const label = LINE_STOP_LABELS[currentStopOrder];
-    if (label) {
-      return label;
-    }
-  }
-
-  return formatStopsAway(stopsAway);
+  return getBusLocationInfo(currentStopOrder, stopsAway)?.label ?? null;
 }
 
 /**
