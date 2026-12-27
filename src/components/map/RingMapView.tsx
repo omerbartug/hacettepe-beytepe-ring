@@ -12,17 +12,16 @@ import {
   setWorkerUrl,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-
-// MapLibre v6, Next.js/Turbopack chunk yolundan kendi worker dosyasını otomatik bulamaz.
-// Hazır worker dosyasını `public/maplibre-gl-worker.mjs` üzerinden sabit adresle veriyoruz.
-setWorkerUrl("/maplibre-gl-worker.mjs");
-import { MAP_STYLE } from "@/lib/config";
+import { BUS_ANIMATION, FEATURES, MAP_STYLE } from "@/lib/config";
 import { buildVisibleMapBuses, type MapBusRole } from "@/lib/map/buses";
 import {
+  createInitialMotionSegment,
   createMotionSegment,
   createRouteTrack,
   evaluateMotionSegment,
+  projectOntoRoute,
   type MotionSegment,
+  type RoutePredictionOptions,
 } from "@/lib/map/motion";
 import { LINE_130_ROUTE, LINE_130_STOPS } from "@/lib/map/routeData";
 import type { Coordinates } from "@/types/ring";
@@ -35,6 +34,10 @@ import {
 import type { RingMapProps } from "./RingMap";
 import { createStopMarkerElement } from "./stopIcon";
 import { fetchMinimalVectorStyle } from "./vectorStyle";
+
+// MapLibre v6, Next.js/Turbopack chunk yolundan kendi worker dosyasını otomatik bulamaz.
+// Hazır worker dosyasını `public/maplibre-gl-worker.mjs` üzerinden sabit adresle veriyoruz.
+setWorkerUrl("/maplibre-gl-worker.mjs");
 
 /**
  * Haritanın üstündeki minimal başlık ve alttaki sürüklenebilir `BottomSheet` payını
@@ -76,6 +79,11 @@ interface ManagedBus {
   segment: MotionSegment;
   lastTargetCoords: Coordinates;
   lastTargetHeading: number | null;
+  lastTargetSpeedKmh: number | null;
+  /** Kalkan 2 (Trafik Hız Kalkanı): son gerçek GPS noktasının güzergah mesafesi ve zamanı. */
+  lastRealRouteDistMeters: number | null;
+  lastRealSamplePerfMs: number;
+  measuredSpeedMps: number | null;
   lastRole: MapBusRole;
   lastEtaLabel: string | null;
   lastTitle: string;
@@ -121,8 +129,14 @@ export function RingMapView({
   // İlk açılış sınırları ref'te tutulur; harita kurulumu prop referansı değişse bile yeniden başlamaz.
   const initialBoundsRef = useRef(routeBounds);
 
-  // Güzergah indeksi (segment mesafeleri) bir kez hesaplanır.
+  // Güzergah indeksi ve hedef durağın (10620) güzergah üzerindeki üst sınırı bir kez hesaplanır.
   const routeTrack = useMemo(() => createRouteTrack(LINE_130_ROUTE), []);
+  const stopClampMeters = useMemo(() => {
+    if (routeTrack === null) {
+      return 0;
+    }
+    return projectOntoRoute(routeTrack, stopCoordinates).distanceAlongMeters;
+  }, [routeTrack, stopCoordinates]);
 
   const visibleBuses = useMemo(
     () =>
@@ -136,6 +150,35 @@ export function RingMapView({
       }),
     [incoming, passed, passedFirstSeenMap, receivedAtMs, nowMs, isStale],
   );
+
+  /** Tek merkezi 60 FPS animasyon döngüsünü yalnızca aktif hareket varken çalıştırır. */
+  const runAnimationTick = useCallback(function tick(nowPerfMs: number) {
+    rafIdRef.current = null;
+    let hasActiveMotion = false;
+
+    for (const entry of managedBusesRef.current.values()) {
+      const pose = evaluateMotionSegment(entry.segment, nowPerfMs);
+      entry.marker.setLngLat(toLngLat(pose.coordinates));
+      applyBusElementHeading(entry.element, pose.heading);
+
+      if (!pose.isComplete) {
+        hasActiveMotion = true;
+      }
+    }
+
+    if (hasActiveMotion && document.visibilityState === "visible") {
+      rafIdRef.current = requestAnimationFrame(tick);
+    }
+  }, []);
+
+  const ensureAnimationLoop = useCallback(() => {
+    if (
+      rafIdRef.current === null &&
+      document.visibilityState === "visible"
+    ) {
+      rafIdRef.current = requestAnimationFrame(runAnimationTick);
+    }
+  }, [runAnimationTick]);
 
   // 1. MapLibre vektör haritasını kur, Uber/Martı stilini ve 130 güzergah çizgisini ekle.
   useEffect(() => {
@@ -154,31 +197,12 @@ export function RingMapView({
       }
     };
 
-    const tickOnResume = (nowPerfMs: number) => {
-      rafIdRef.current = null;
-      let hasActiveMotion = false;
-
-      for (const entry of managedBuses.values()) {
-        const pose = evaluateMotionSegment(entry.segment, nowPerfMs);
-        entry.marker.setLngLat(toLngLat(pose.coordinates));
-        applyBusElementHeading(entry.element, pose.heading);
-
-        if (!pose.isComplete) {
-          hasActiveMotion = true;
-        }
-      }
-
-      if (hasActiveMotion && document.visibilityState === "visible") {
-        rafIdRef.current = requestAnimationFrame(tickOnResume);
-      }
-    };
-
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
         stopAnimationLoop();
       } else {
         stopAnimationLoop();
-        tickOnResume(performance.now());
+        runAnimationTick(performance.now());
       }
     };
 
@@ -261,7 +285,7 @@ export function RingMapView({
       mapRef.current = null;
       setIsMapReady(false);
     };
-  }, []);
+  }, [runAnimationTick]);
 
   // 2. Sabit hedef durak pini (Beytepe Metro 10620).
   useEffect(() => {
@@ -302,15 +326,54 @@ export function RingMapView({
     const activeIds = new Set<string>();
     let needsAnimation = false;
 
+    // `receivedAtMs` HTTP `Age` düşülmüş olarak gelir; aradaki CDN/sunucu ek gecikmesini hesapla.
+    const cacheAndPollLagSec =
+      receivedAtMs !== null
+        ? Math.max(0, Math.min(20, (Date.now() - receivedAtMs) / 1000))
+        : 0;
+
     for (const bus of visibleBuses) {
       activeIds.add(bus.busId);
       const existing = managedBuses.get(bus.busId);
       const nextTitle = buildBusTitle(bus);
 
+      // Güzergah üzerindeki gerçek GPS izdüşümü (Kalkan 2 ortalama hız hesabı için).
+      const realRouteProj =
+        routeTrack !== null ? projectOntoRoute(routeTrack, bus.coordinates) : null;
+      const realRouteDist =
+        realRouteProj !== null &&
+        realRouteProj.lateralOffsetMeters <= BUS_ANIMATION.maxSnapDistanceMeters
+          ? realRouteProj.distanceAlongMeters
+          : null;
+
+      // Tahminli mod yalnızca aktif (incoming) araçlarda ve bayat olmayan veride devreye girer.
+      const buildPredictionOptions = (
+        measuredSpeedMps: number | null,
+      ): RoutePredictionOptions | undefined => {
+        if (!FEATURES.useRoutePrediction || bus.role === "passed" || isStale) {
+          return undefined;
+        }
+        return {
+          enabled: true,
+          speedKmh: bus.speedKmh,
+          measuredSpeedMps,
+          totalAgeSeconds: (bus.gpsAgeSeconds ?? 0) + cacheAndPollLagSec,
+          stopClampMeters,
+        };
+      };
+
       if (!existing) {
+        const initialSegment = createInitialMotionSegment(
+          { coordinates: bus.coordinates, heading: bus.heading },
+          routeTrack,
+          nowPerfMs,
+          buildPredictionOptions(null),
+        );
+        const initialPose = evaluateMotionSegment(initialSegment, nowPerfMs);
+
         const element = createBusMarkerElement(
           bus.role,
-          bus.heading,
+          initialPose.heading,
           bus.etaLabel,
           nextTitle,
         );
@@ -318,24 +381,27 @@ export function RingMapView({
           element,
           anchor: "center",
         })
-          .setLngLat(toLngLat(bus.coordinates))
+          .setLngLat(toLngLat(initialPose.coordinates))
           .addTo(map);
 
         managedBuses.set(bus.busId, {
           marker,
           element,
-          segment: {
-            mode: "instant",
-            target: { coordinates: bus.coordinates, heading: bus.heading },
-            startedAtMs: nowPerfMs,
-            durationMs: 0,
-          },
+          segment: initialSegment,
           lastTargetCoords: bus.coordinates,
           lastTargetHeading: bus.heading,
+          lastTargetSpeedKmh: bus.speedKmh,
+          lastRealRouteDistMeters: realRouteDist,
+          lastRealSamplePerfMs: nowPerfMs,
+          measuredSpeedMps: null,
           lastRole: bus.role,
           lastEtaLabel: bus.etaLabel,
           lastTitle: nextTitle,
         });
+
+        if (!initialPose.isComplete) {
+          needsAnimation = true;
+        }
         continue;
       }
 
@@ -343,36 +409,86 @@ export function RingMapView({
       const currentPose = evaluateMotionSegment(existing.segment, nowPerfMs);
       const coordsChanged = !isSameCoords(existing.lastTargetCoords, bus.coordinates);
       const headingChanged = existing.lastTargetHeading !== bus.heading;
+      const stoppedNow =
+        existing.lastTargetSpeedKmh !== bus.speedKmh &&
+        bus.speedKmh !== null &&
+        bus.speedKmh < BUS_ANIMATION.minMovingSpeedKmh;
 
       if (coordsChanged) {
+        // Kalkan 2: İki gerçek GPS örneği arasındaki ortalama güzergah hızını ölç.
+        if (
+          realRouteDist !== null &&
+          existing.lastRealRouteDistMeters !== null
+        ) {
+          const dtSec = (nowPerfMs - existing.lastRealSamplePerfMs) / 1000;
+          if (dtSec >= 2 && dtSec <= 90) {
+            const deltaDist = realRouteDist - existing.lastRealRouteDistMeters;
+            existing.measuredSpeedMps = Math.max(0, deltaDist / dtSec);
+          }
+        }
+        existing.lastRealRouteDistMeters = realRouteDist;
+        existing.lastRealSamplePerfMs = nowPerfMs;
+
         existing.segment = createMotionSegment(
           { coordinates: currentPose.coordinates, heading: currentPose.heading },
           { coordinates: bus.coordinates, heading: bus.heading },
           routeTrack,
           nowPerfMs,
+          BUS_ANIMATION.safeCatchupDurationMs,
+          buildPredictionOptions(existing.measuredSpeedMps),
         );
         existing.lastTargetCoords = bus.coordinates;
         existing.lastTargetHeading = bus.heading;
+        existing.lastTargetSpeedKmh = bus.speedKmh;
 
-        if (existing.segment.mode === "instant") {
-          existing.marker.setLngLat(toLngLat(bus.coordinates));
-          applyBusElementHeading(existing.element, bus.heading);
-        } else {
+        const nextPose = evaluateMotionSegment(existing.segment, nowPerfMs);
+        existing.marker.setLngLat(toLngLat(nextPose.coordinates));
+        applyBusElementHeading(existing.element, nextPose.heading);
+        if (!nextPose.isComplete) {
           needsAnimation = true;
         }
-      } else if (headingChanged) {
-        existing.lastTargetHeading = bus.heading;
-        if (currentPose.isComplete) {
-          existing.segment = {
-            mode: "instant",
-            target: { coordinates: bus.coordinates, heading: bus.heading },
-            startedAtMs: nowPerfMs,
-            durationMs: 0,
-          };
-          applyBusElementHeading(existing.element, bus.heading);
+      } else if (stoppedNow && existing.segment.mode === "route-predict") {
+        // Araç yeni turda kırmızı ışıkta/durakta durdu (<5 km/s): süzülmeyi hemen nazikçe durdur.
+        existing.lastTargetSpeedKmh = bus.speedKmh;
+        existing.segment = {
+          mode: "instant",
+          target: {
+            coordinates: currentPose.coordinates,
+            heading: bus.heading ?? currentPose.heading,
+          },
+          startedAtMs: nowPerfMs,
+          durationMs: 0,
+        };
+        applyBusElementHeading(
+          existing.element,
+          bus.heading ?? currentPose.heading,
+        );
+      } else {
+        existing.lastTargetSpeedKmh = bus.speedKmh;
+
+        if (headingChanged) {
+          existing.lastTargetHeading = bus.heading;
+          if (currentPose.isComplete) {
+            existing.segment = {
+              mode: "instant",
+              target: { coordinates: currentPose.coordinates, heading: bus.heading },
+              startedAtMs: nowPerfMs,
+              durationMs: 0,
+            };
+            applyBusElementHeading(existing.element, bus.heading);
+          } else if (
+            existing.segment.mode === "route" ||
+            existing.segment.mode === "route-predict"
+          ) {
+            existing.segment.toHeading = bus.heading;
+          } else if (existing.segment.mode === "linear") {
+            existing.segment.to.heading = bus.heading;
+          }
         }
-      } else if (!currentPose.isComplete) {
-        needsAnimation = true;
+
+        if (!currentPose.isComplete) {
+          needsAnimation = true;
+        }
       }
 
       // Rol veya ufak dakika etiketi değiştiyse mevcut marker DOM'unu yerinde güncelle.
@@ -406,34 +522,18 @@ export function RingMapView({
       }
     }
 
-    // Yalnızca aktif hareket varken ve sekme görünürken merkezi RAF döngüsünü çalıştır.
-    if (
-      needsAnimation &&
-      rafIdRef.current === null &&
-      document.visibilityState === "visible"
-    ) {
-      const step = (frameNowMs: number) => {
-        rafIdRef.current = null;
-        let stillMoving = false;
-
-        for (const entry of managedBuses.values()) {
-          const pose = evaluateMotionSegment(entry.segment, frameNowMs);
-          entry.marker.setLngLat(toLngLat(pose.coordinates));
-          applyBusElementHeading(entry.element, pose.heading);
-
-          if (!pose.isComplete) {
-            stillMoving = true;
-          }
-        }
-
-        if (stillMoving && document.visibilityState === "visible") {
-          rafIdRef.current = requestAnimationFrame(step);
-        }
-      };
-
-      rafIdRef.current = requestAnimationFrame(step);
+    if (needsAnimation) {
+      ensureAnimationLoop();
     }
-  }, [isMapReady, visibleBuses, routeTrack]);
+  }, [
+    isMapReady,
+    visibleBuses,
+    routeTrack,
+    stopClampMeters,
+    receivedAtMs,
+    isStale,
+    ensureAnimationLoop,
+  ]);
 
   // Sol alt köşedeki "Hatta dön" butonuna basılınca 650 ms akıcı GPU uçuşuyla hatta dön.
   const handleRecenter = useCallback(() => {

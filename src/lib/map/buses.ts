@@ -20,12 +20,16 @@ import type { Coordinates, RingBus } from "@/types/ring";
  */
 export type MapBusRole = "primary" | "secondary" | "passed";
 
-/** Harita katmanının bir otobüsü çizmek için ihtiyaç duyduğu temiz veri modeli. */
+/** Harita katmanının bir otobüsü çizmek ve akıcı hareket ettirmek için ihtiyaç duyduğu temiz veri modeli. */
 export interface MapBus {
   busId: string;
   coordinates: Coordinates;
   /** Aracın gidiş açısı (0-359 derece; bilinmiyorsa null). */
   heading: number | null;
+  /** EGO'nun bildirdiği anlık hız (km/s; yoksa null). */
+  speedKmh: number | null;
+  /** EGO GPS verisinin `fetchedAt` anına göre yaşı (saniye; yoksa null). */
+  gpsAgeSeconds: number | null;
   role: MapBusRole;
   /** İkonun yanında gösterilecek çok ufak süre metni (örn. "4 dk", "<1 dk"; passed ise null). */
   etaLabel: string | null;
@@ -121,6 +125,8 @@ export function buildVisibleMapBuses({
       busId: bus.busId,
       coordinates: bus.coordinates,
       heading: bus.heading,
+      speedKmh: bus.speedKmh,
+      gpsAgeSeconds: bus.gpsAgeSeconds,
       role: index === 0 ? "primary" : "secondary",
       etaLabel: formatMapEtaLabel(bus.etaSeconds, receivedAtMs, nowMs, isStale),
       vehicleLabel: formatVehicleType(bus.vehicleType),
@@ -148,6 +154,8 @@ export function buildVisibleMapBuses({
       busId: bus.busId,
       coordinates: bus.coordinates,
       heading: bus.heading,
+      speedKmh: bus.speedKmh,
+      gpsAgeSeconds: bus.gpsAgeSeconds,
       role: "passed",
       etaLabel: null,
       vehicleLabel: formatVehicleType(bus.vehicleType),

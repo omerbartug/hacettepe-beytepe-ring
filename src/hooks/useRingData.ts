@@ -108,6 +108,22 @@ function smoothIncomingResponse(
 
 const EMPTY_PASSED_MAP: ReadonlyMap<string, number> = new Map();
 
+/** HTTP `Age` başlığını (CDN + sunucu bellek önbellek yaşı) güvenli saniyeye çevirir. */
+function readHttpAgeMs(response: Response): number {
+  const rawAge = response.headers.get("age");
+  if (rawAge === null) {
+    return 0;
+  }
+
+  const parsedSeconds = Number(rawAge.trim());
+  if (!Number.isFinite(parsedSeconds) || parsedSeconds <= 0) {
+    return 0;
+  }
+
+  // Anormal büyük bir başlık değerine karşı makul üst sınır (120 sn).
+  return Math.min(parsedSeconds, 120) * 1000;
+}
+
 export function useRingData(): RingDataState {
   const [data, setData] = useState<RingResponse | null>(null);
   const [receivedAtMs, setReceivedAtMs] = useState<number | null>(null);
@@ -155,7 +171,12 @@ export function useRingData(): RingDataState {
         } else {
           const rawJson = (await response.json()) as RingResponse;
           const nowMs = Date.now();
-          const smoothedData = smoothIncomingResponse(rawJson, lastSnapshot, nowMs);
+          const effectiveReceivedAtMs = nowMs - readHttpAgeMs(response);
+          const smoothedData = smoothIncomingResponse(
+            rawJson,
+            lastSnapshot,
+            effectiveReceivedAtMs,
+          );
           lastPassedMap = syncPassedFirstSeenMap(
             lastPassedMap,
             smoothedData.incoming,
@@ -163,9 +184,12 @@ export function useRingData(): RingDataState {
             nowMs,
           );
 
-          lastSnapshot = { data: smoothedData, receivedAtMs: nowMs };
+          lastSnapshot = {
+            data: smoothedData,
+            receivedAtMs: effectiveReceivedAtMs,
+          };
           setData(smoothedData);
-          setReceivedAtMs(nowMs);
+          setReceivedAtMs(effectiveReceivedAtMs);
           setPassedFirstSeenMap(lastPassedMap);
           setError(null);
         }

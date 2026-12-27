@@ -41,16 +41,30 @@ export const LINE_BOUNDS: readonly [Coordinates, Coordinates] = [
 export const PASSED_BUS_VISIBILITY_MS = 20_000;
 
 /**
- * Harita üzerindeki 60 FPS akıcı otobüs hareketi (interpolation) eşikleri.
- * - durationMs: İki gerçek GPS noktası arasındaki kaydırma süresi (10 sn polling ile eşleşir).
- * - maxSnapDistanceMeters: Araç güzergaha bu mesafeden yakınsa yol kıvrımlarını takip eder;
- *   daha uzaktaysa güvenli yedek olarak iki GPS noktası arasında düz çizgide kayar.
- * - maxJumpMeters: Tek güncellemede bu mesafe aşılırsa (örn. sekme uzun süre kapalı kaldı)
- *   otobüs haritada uçmak yerine doğrudan yeni konumuna oturur.
- * - minMoveMeters: GPS durgun/titreşim eşiği (altındaysa gereksiz animasyon başlatılmaz).
+ * Harita üzerindeki 60 FPS akıcı otobüs hareketi (interpolation + opsiyonel güzergah akışı) eşikleri.
+ * - safeCatchupDurationMs: `FEATURES.useRoutePrediction = false` iken iki gerçek GPS arası hızlı
+ *   yakalama süresi (eski 10 sn gecikmeyi 2.5 sn'ye indirir).
+ * - blendDurationMs: Tahminli modda yeni GPS'e yumuşak kaynaşma süresi.
+ * - maxGpsAgeCompensateSec: EGO `konum_tarihi` yaşı telafi üst tavanı (saniye).
+ * - maxCoastDurationSec: Yeni paket gelmeden önce güzergahta frenleyerek süzülme tavanı (saniye).
+ * - maxPredictionMeters: Tek turda ileri sürülebilecek maksimum mesafe tavanı (metre).
+ * - predictionSpeedFactor: Dur-kalk payı için temkinli hız çarpanı (%75).
+ * - minMovingSpeedKmh: Bu hızın altındaki araçlar duruyor sayılır (0 m ileri tahmin).
+ * - noMoonwalkMaxBacktrackMeters: Yeni GPS, ekrandaki tahminin bu mesafeden daha az gerisindeyse
+ *   otobüs geriye çekilmez; olduğu yerde bekleyip gerçek aracın yetişmesini bekler.
+ * - maxSnapDistanceMeters: Araç güzergaha bu mesafeden yakınsa yol kıvrımlarını takip eder.
+ * - maxJumpMeters: Tek güncellemede bu mesafe aşılırsa uçmadan doğrudan yerleşir.
+ * - minMoveMeters: GPS titreşim eşiği (altındaysa gereksiz hareket başlatılmaz).
  */
 export const BUS_ANIMATION = {
-  durationMs: 10_000,
+  safeCatchupDurationMs: 2_500,
+  blendDurationMs: 1_800,
+  maxGpsAgeCompensateSec: 12,
+  maxCoastDurationSec: 8,
+  maxPredictionMeters: 100,
+  predictionSpeedFactor: 0.75,
+  minMovingSpeedKmh: 5,
+  noMoonwalkMaxBacktrackMeters: 140,
   maxSnapDistanceMeters: 90,
   maxJumpMeters: 900,
   minMoveMeters: 1.5,
@@ -95,7 +109,7 @@ export const LINE_STOP_LABELS: Readonly<Record<number, LineStopInfo>> = {
  * Sunucu tarafı önbellek süresi (saniye).
  * Aynı anda onlarca öğrenci QR okutsa bile EGO'ya en fazla bu aralıkta bir istek gider.
  */
-export const CACHE_TTL_SECONDS = 10;
+export const CACHE_TTL_SECONDS = 7;
 
 /**
  * Tarayıcının /api/ring'e ne sıklıkla soracağı (milisaniye).
@@ -127,7 +141,11 @@ export const STALE_AFTER_SECONDS = 30;
 /**
  * Feature flag'ler: kod silmeden bir özelliği açıp kapatmak için.
  * - showOccupancy: Doluluk rozeti. Saha gözlemi sonucunda veri güvenilmez çıkarsa `false` yapılır.
+ * - useRoutePrediction: 130 güzergahı üzerinde 4 kalkanlı (ölçülen hız + no-moonwalk + frenleyen
+ *   süzülme + 10620 durağı freni) akıcı konum telafisi. Sahada beğenilmezse `false` yapılıp
+ *   doğrudan tahminsiz 2.5 sn hızlı gerçek-GPS yakalama moduna geçilir.
  */
 export const FEATURES = {
   showOccupancy: true,
+  useRoutePrediction: true,
 } as const;

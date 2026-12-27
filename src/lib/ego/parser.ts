@@ -218,12 +218,68 @@ function parseScheduledDeparture(text: string | null | undefined): ScheduledDepa
   return { departureTime, minutesUntilDeparture };
 }
 
+/** EGO `konum_tarihi` biçimi: "26.12.2026 16:57:26" (Ankara yerel saati, sabit UTC+3). */
+const EGO_TIMESTAMP_PATTERN =
+  /^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2}):(\d{2})$/;
+
+/** Türkiye saat dilimi yıl boyu sabit UTC+3 (yaz saati uygulaması yok). */
+const ISTANBUL_UTC_OFFSET_HOURS = 3;
+
+/**
+ * EGO'nun `konum_tarihi` metnini `fetchedAtMs` ile kıyaslayıp GPS konumunun kaç saniye eski
+ * olduğunu döner. Ayrıştırılamazsa veya mantıksız aralıktaysa (örn. > 1 saat eski) `null` döner.
+ */
+function parseEgoLocationAgeSeconds(
+  locationUpdatedAt: string | null,
+  fetchedAtMs: number,
+): number | null {
+  if (locationUpdatedAt === null || !Number.isFinite(fetchedAtMs)) {
+    return null;
+  }
+
+  const match = EGO_TIMESTAMP_PATTERN.exec(locationUpdatedAt);
+  if (!match) {
+    return null;
+  }
+
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+
+  const locationMs = Date.UTC(
+    year,
+    month - 1,
+    day,
+    hour - ISTANBUL_UTC_OFFSET_HOURS,
+    minute,
+    second,
+  );
+  if (!Number.isFinite(locationMs)) {
+    return null;
+  }
+
+  const ageSec = Math.round((fetchedAtMs - locationMs) / 1000);
+  // Küçük sunucu saat kaymalarını (-10..0 sn) 0 sn kabul et; bozuk/çok eski veriyi ele.
+  if (ageSec < -10 || ageSec > 3_600) {
+    return null;
+  }
+
+  return Math.max(0, ageSec);
+}
+
 /**
  * Tek bir ham EGO araç satırını temiz `RingBus` nesnesine dönüştürür.
  * Önceki tüm yardımcı fonksiyonları (`parseFiniteNumber`, `parseVehicleDetails`,
  * `parseTraffic`, `parseOccupancy`) burada tek çatı altında birleştirir.
  */
-function parseBusRow(row: RawEgoRow, isPassed: boolean): RingBus | null {
+function parseBusRow(
+  row: RawEgoRow,
+  isPassed: boolean,
+  fetchedAtMs: number,
+): RingBus | null {
   const busId = parseNonEmptyString(row.arac_no);
   if (!busId || busId === "-") {
     return null;
@@ -264,6 +320,8 @@ function parseBusRow(row: RawEgoRow, isPassed: boolean): RingBus | null {
       ? selectedStopOrder - currentStopOrder
       : null;
 
+  const locationUpdatedAt = parseNonEmptyString(row.konum_tarihi);
+
   return {
     busId,
     plate: parseNonEmptyString(row.plaka_no),
@@ -278,7 +336,8 @@ function parseBusRow(row: RawEgoRow, isPassed: boolean): RingBus | null {
     stopsAway,
     occupancy: parseOccupancy(row.doluluk),
     traffic: parseTraffic(row.trafik),
-    locationUpdatedAt: parseNonEmptyString(row.konum_tarihi),
+    locationUpdatedAt,
+    gpsAgeSeconds: parseEgoLocationAgeSeconds(locationUpdatedAt, fetchedAtMs),
   };
 }
 
@@ -291,6 +350,7 @@ export function parseEgoResponse(
   fetchedAt: string = new Date().toISOString(),
 ): RingResponse {
   const rows = Array.isArray(raw.table) ? raw.table : [];
+  const fetchedAtMs = Date.parse(fetchedAt);
 
   let nextScheduled: ScheduledDeparture | null = null;
   let isServiceEnded = false;
@@ -349,7 +409,7 @@ export function parseEgoResponse(
       (rawSeconds !== null && rawSeconds >= PASSED_SENTINEL_SECONDS);
 
     if (isPassed) {
-      const bus = parseBusRow(row, true);
+      const bus = parseBusRow(row, true, fetchedAtMs);
       if (bus) {
         passed.push(bus);
       }
@@ -362,7 +422,7 @@ export function parseEgoResponse(
       continue;
     }
 
-    const bus = parseBusRow(row, false);
+    const bus = parseBusRow(row, false, fetchedAtMs);
     if (bus) {
       incoming.push(bus);
     }

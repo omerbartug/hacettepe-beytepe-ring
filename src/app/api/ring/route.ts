@@ -8,12 +8,10 @@ import { fetchRawEgoData } from "@/lib/ego/client";
 import { parseEgoResponse } from "@/lib/ego/parser";
 import type { RingApiError, RingResponse } from "@/types/ring";
 
-/** CDN (Vercel) önbellek başlığı: 10 sn taze servis et, sonraki 5 sn arka planda yenile. */
-const CACHE_CONTROL_HEADER = `public, s-maxage=${CACHE_TTL_SECONDS}, stale-while-revalidate=5`;
-
 /** Sunucu belleğinde tutulan tekil önbellek kaydının yapısı. */
 interface MemoryCacheEntry {
   data: RingResponse;
+  createdAt: number;
   expiresAt: number;
 }
 
@@ -21,34 +19,51 @@ interface MemoryCacheEntry {
 let memoryCache: MemoryCacheEntry | null = null;
 
 /**
+ * Eşzamanlı istekleri (cache stampede) tek bir EGO isteğinde birleştiren ortak Promise.
+ * Önbellek dolduğu saniye 30 öğrenci aynı anda gelse bile EGO'ya yalnızca 1 istek gider.
+ */
+let inFlightRequest: Promise<MemoryCacheEntry> | null = null;
+
+/**
  * Önbellekte süresi dolmamış veri varsa EGO'ya gitmeden onu döner;
- * yoksa EGO'dan taze veriyi çekip temizler, 10 saniyeliğine belleğe yazar ve döner.
+ * yoksa (tekilleştirilmiş) EGO isteğiyle taze veriyi çekip belleğe yazar ve döner.
  * Hata durumunda `fetchRawEgoData` hata fırlatacağı için bozuk yanıt asla önbelleğe yazılmaz.
  */
-async function getRingDataWithCache(): Promise<RingResponse> {
+async function getRingCacheEntry(): Promise<MemoryCacheEntry> {
   const now = Date.now();
 
-  // 1. Önbellekte veri varsa ve süresi henüz dolmadıysa doğrudan bellekteki veriyi dön.
   if (memoryCache !== null && now < memoryCache.expiresAt) {
-    return memoryCache.data;
+    return memoryCache;
   }
 
-  // 2. Önbellek boşsa veya bayatladıysa EGO'dan ham veriyi çek ve temiz formata dönüştür.
-  const rawData = await fetchRawEgoData();
-  const cleanData = parseEgoResponse(rawData);
+  if (inFlightRequest === null) {
+    inFlightRequest = (async () => {
+      const rawData = await fetchRawEgoData();
+      const finishedAt = Date.now();
+      const cleanData = parseEgoResponse(
+        rawData,
+        new Date(finishedAt).toISOString(),
+      );
 
-  // 3. Yalnızca başarılı ve temizlenmiş yanıtı `CACHE_TTL_SECONDS` (10 sn) boyunca sakla.
-  memoryCache = {
-    data: cleanData,
-    expiresAt: now + CACHE_TTL_SECONDS * 1000,
-  };
+      const entry: MemoryCacheEntry = {
+        data: cleanData,
+        createdAt: finishedAt,
+        expiresAt: finishedAt + CACHE_TTL_SECONDS * 1000,
+      };
+      memoryCache = entry;
+      return entry;
+    })().finally(() => {
+      inFlightRequest = null;
+    });
+  }
 
-  return cleanData;
+  return inFlightRequest;
 }
 
 /**
  * `GET /api/ring` uç noktası.
- * İstemciden gelen istekleri 10 saniyelik bellek + CDN önbelleği üzerinden EGO'ya proxy'ler.
+ * Bellek önbelleğinin kalan ömrünü `s-maxage` ve `Age` başlıklarına yansıtarak
+ * bellek + Vercel CDN çift önbellek bayatlamasını önler.
  */
 export async function GET(): Promise<Response> {
   // Next.js 16 (Cache Components): Bu rotanın build sırasında statik üretilip
@@ -57,16 +72,22 @@ export async function GET(): Promise<Response> {
   await connection();
 
   try {
-    const data = await getRingDataWithCache();
+    const entry = await getRingCacheEntry();
+    const now = Date.now();
+    const ageSeconds = Math.max(0, Math.floor((now - entry.createdAt) / 1000));
+    const remainingSeconds = Math.max(
+      1,
+      Math.ceil((entry.expiresAt - now) / 1000),
+    );
 
-    return Response.json(data, {
+    return Response.json(entry.data, {
       status: 200,
       headers: {
-        "Cache-Control": CACHE_CONTROL_HEADER,
+        "Cache-Control": `public, max-age=0, s-maxage=${remainingSeconds}, stale-while-revalidate=4`,
+        Age: String(ageSeconds),
       },
     });
   } catch (error) {
-    // Hatanın teknik detayı sunucu loguna yazılır; istemciye sade ve güvenli Türkçe mesaj dönülür.
     console.error("[/api/ring] EGO verisi alınamadı:", error);
 
     const body: RingApiError = {
@@ -76,7 +97,6 @@ export async function GET(): Promise<Response> {
     return Response.json(body, {
       status: 502,
       headers: {
-        // Hata yanıtı CDN veya tarayıcı tarafından kesinlikle önbelleklenmemeli.
         "Cache-Control": "no-store",
       },
     });

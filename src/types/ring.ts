@@ -71,6 +71,11 @@ export interface RingBus {
   traffic: BusTraffic | null;
   /** EGO'nun bildirdiği son konum güncelleme zamanı (örn. "20.12.2026 16:26:37"). */
   locationUpdatedAt: string | null;
+  /**
+   * EGO GPS konumunun `fetchedAt` anına göre kaç saniye eski olduğu (hesaplanamazsa null).
+   * Sunucuda Ankara (UTC+3) saatine göre hesaplanır; telefon saatinden etkilenmez.
+   */
+  gpsAgeSeconds: number | null;
 }
 
 /**
